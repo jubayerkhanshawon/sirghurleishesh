@@ -1456,6 +1456,9 @@ export default function App() {
 
           {/* Title Lockup + 6-Subject Selector */}
           <div className="max-w-3xl my-auto">
+            <h1 className="sr-only">
+              Sir Ghurlei Shesh! — 3D Classroom Stealth Game
+            </h1>
             <svg
               viewBox="0 0 640 160"
               className="w-full max-w-[530px] mb-3 drop-shadow-[0_6px_18px_rgba(0,0,0,0.9)]"
@@ -1551,9 +1554,9 @@ export default function App() {
 
             {/* 6-Subject Selector */}
             <div className="mb-5">
-              <div className="text-xs font-semibold text-amber-300/80 mb-2">
+              <h2 className="text-xs font-semibold text-amber-300/80 mb-2">
                 Exam Hall Roster (1/6 to 6/6)
-              </div>
+              </h2>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-w-2xl">
                 {SUBJECTS.map((subj) => {
                   const locked = subj.stageIndex > savedStats.highestStageUnlocked;

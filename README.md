@@ -30,6 +30,10 @@ Vite writes the deployable site to `dist/`.
 
 The included `vercel.json` routes app paths back to `index.html` for client-side hosting.
 
+## Search and social previews
+
+The production build generates `robots.txt` and `sitemap.xml`, injects the production canonical URL, and includes Open Graph/Twitter metadata plus VideoGame structured data. Vercel's production domain is detected automatically. If you connect a custom domain, set `VITE_SITE_URL` to that HTTPS URL in Vercel's Production environment so canonical links and the sitemap use it.
+
 ## Notes
 
 - Progress and settings are saved in the browser's local storage.
