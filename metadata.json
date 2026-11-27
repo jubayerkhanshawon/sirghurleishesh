@@ -1,0 +1,6 @@
+{
+  "name": "Sir Ghurlei Shesh!",
+  "description": "Classroom Stealth Rage-Bait 3D: finish copying your assignment before Sir catches you!",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

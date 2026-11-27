@@ -1,10 +1,37 @@
-Exam Escape 3D: Higher Math Finale is a browser-based 3D stealth and rage-bait game built in a single HTML file using Three.js (procedural 3D geometry with zero external assets) and the Web Audio API.
+# Sir Ghurlei Shesh! — Classroom Stealth 3D
 
-Features
-Animated Exam Hall Intro: Enter the exam hall with classmates and settle nervously into your desk before the test begins.
+A browser based classroom stealth game built with React, TypeScript, Three.js, and Vite. Complete six subjects by copying answers while avoiding the teacher, then escape the classroom.
 
-6-Subject Progression: Work through Bangla → English → Physics → Chemistry → Biology → Higher Math, each with its own chalkboard subject title and motif.
+## Run locally
 
-Sleeping Sir & Sudden Wake-Ups: Write while Sir snores, watch out for drowsy twitches and fake-outs, and stop before his eyes snap open.
+Requirements: Node.js 20.19+ or 22.12+ and npm.
 
-Higher Math Rage-Bait Finale: Handle heavier screen shake, faster fake-outs, and a classic 99% → 82% calculation slip before finishing at 100% and sprinting out the open classroom door.
+```bash
+npm ci
+npm run dev
+```
+
+Open the local URL printed by Vite (normally `http://localhost:3000`).
+
+## Production build
+
+```bash
+npm run build
+npm run preview
+```
+
+Vite writes the deployable site to `dist/`.
+
+## Deploy to Vercel
+
+1. Import this GitHub repository in Vercel.
+2. Keep the detected Vite settings, or set Build Command to `npm run build` and Output Directory to `dist`.
+3. Deploy. No server or environment variables are required for the current game.
+
+The included `vercel.json` routes app paths back to `index.html` for client-side hosting.
+
+## Notes
+
+- Progress and settings are saved in the browser's local storage.
+- The classroom scene and sound effects are generated in the browser; the project has no external asset folder.
+- `npm test` runs the game-logic unit tests; `npm run lint` runs TypeScript checking.

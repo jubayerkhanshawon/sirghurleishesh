@@ -1,0 +1,2266 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  Volume2,
+  VolumeX,
+  Pause,
+  Play,
+  RotateCcw,
+  LogOut,
+  Lock,
+  Clock,
+  SlidersHorizontal,
+  X,
+  Check,
+  HelpCircle,
+  Copy,
+  Sparkles,
+  VolumeOff,
+} from 'lucide-react';
+import {
+  ClassroomCanvas,
+  HudLiveRefs,
+  SnapshotStats,
+} from './components/ClassroomCanvas';
+import {
+  ClassroomAudio,
+  getSoundEffectForStatusTransition,
+} from './game/audio';
+import {
+  canAffordCosmetic,
+  CosmeticItem,
+  COVER_STYLES,
+  DESK_ITEMS,
+  EquippedCosmetics,
+  isCosmeticOwned,
+  PEN_STYLES,
+  POWER_UP_ITEMS,
+  PowerUpId,
+} from './game/cosmetics';
+import {
+  applyCompletedPaperStats,
+  applyFailedRunStats,
+  consumePowerUpInStats,
+  getAvailablePoints,
+  loadPersistentStats,
+  PersistentStats,
+  purchaseCosmeticInStats,
+  purchasePowerUpInStats,
+  resetPersistentStats,
+  savePersistentStats,
+} from './game/persistence';
+import {
+  activateChalkTossInSim,
+  activateSilentGelInSim,
+  computeSubjectStars,
+  createInitialSimState,
+  createNextPaperSimState,
+  formatMarksheetText,
+  GameSimState,
+  GameStatus,
+  getPaperStageConfig,
+  NOISE_DANGER_THRESHOLD,
+  returnToTitleFromSim,
+  skipIntroInSim,
+  STAGES,
+  SUBJECTS,
+  SubjectMarksheetEntry,
+  TOTAL_SUBJECTS,
+} from './game/sirAI';
+import {
+  isValidPlayerName,
+  MAX_STUDENT_NAME_LENGTH,
+  sanitizeStudentName,
+} from './game/studentNames';
+
+const hasAutostartParam = () => {
+  if (typeof window === 'undefined') return false;
+  return new URLSearchParams(window.location.search).get('autostart') === '1';
+};
+
+const getAutostartNameParam = () => {
+  if (typeof window === 'undefined') return '';
+  return sanitizeStudentName(
+    new URLSearchParams(window.location.search).get('name') ?? ''
+  );
+};
+
+export default function App() {
+  const initialStatus: GameStatus = hasAutostartParam() ? 'playing' : 'title';
+  const [savedStats, setSavedStats] = useState<PersistentStats>(() =>
+    loadPersistentStats()
+  );
+
+  const simRef = useRef<GameSimState>(
+    createInitialSimState(
+      savedStats.totalCaught,
+      savedStats.highestFailedProgress,
+      initialStatus,
+      Math.random,
+      savedStats.rageQuits,
+      0,
+      savedStats.highestStageUnlocked,
+      0,
+      1,
+      0
+    )
+  );
+  const holdingWriteRef = useRef(false);
+  const audioRef = useRef(new ClassroomAudio());
+  const hudRefs = useRef<HudLiveRefs>({
+    progressFill: null,
+    progressText: null,
+    noiseFill: null,
+    noiseText: null,
+    noiseBadge: null,
+    scoreText: null,
+    timerText: null,
+    flashOverlay: null,
+    sirStatusBadge: null,
+    sirStatusLabel: null,
+    heartbeatWrap: null,
+    heartbeatCard: null,
+    heartbeatBpm: null,
+    closeCallWrap: null,
+    closeCallCard: null,
+    closeCallDetail: null,
+    higherMathSlipWrap: null,
+    higherMathSlipText: null,
+    introTitle: null,
+    introCaption: null,
+    escapeCaption: null,
+    mobileHoldPad: null,
+    distractionWrap: null,
+    distractionText: null,
+    feintWrap: null,
+    feintText: null,
+    silentBadge: null,
+    distractBanner: null,
+    comboBadge: null,
+    sweatCanvas: null,
+  });
+
+  const [uiStatus, setUiStatus] = useState<GameStatus>(initialStatus);
+  const [playerName, setPlayerName] = useState<string>(() => {
+    const autostartName = getAutostartNameParam();
+    if (autostartName) return autostartName;
+    if (savedStats.playerName) return savedStats.playerName;
+    return hasAutostartParam() ? 'STUDENT' : '';
+  });
+  const [nameError, setNameError] = useState<string | null>(null);
+  const playerNameInputRef = useRef<HTMLInputElement | null>(null);
+  const playerNameRef = useRef(playerName);
+  playerNameRef.current = playerName;
+
+  const [selectedStageIndex, setSelectedStageIndex] = useState(0);
+  const [activePaperNumber, setActivePaperNumber] = useState(1);
+  const [activeStreak, setActiveStreak] = useState(0);
+  const [fails, setFails] = useState(savedStats.totalCaught);
+  const [bestProgress, setBestProgress] = useState(
+    savedStats.highestFailedProgress
+  );
+  const [isMuted, setIsMuted] = useState(false);
+  const [resetSignal, setResetSignal] = useState(0);
+  const [showLoadout, setShowLoadout] = useState(false);
+  const [showTutorial, setShowTutorial] = useState(false);
+  const [confirmResetStats, setConfirmResetStats] = useState(false);
+  const [newlyUnlocked, setNewlyUnlocked] = useState<CosmeticItem[]>([]);
+  const [runHistory, setRunHistory] = useState<SubjectMarksheetEntry[]>([]);
+  const [marksheetCopied, setMarksheetCopied] = useState(false);
+
+  const initialPaperCfg = getPaperStageConfig(1);
+  const [snapshot, setSnapshot] = useState<SnapshotStats>({
+    status: initialStatus,
+    levelIndex: 0,
+    highestUnlockedLevel: savedStats.highestStageUnlocked,
+    paperNumber: 1,
+    stageIndex: 0,
+    stageName: initialPaperCfg.stageName,
+    subjectName: initialPaperCfg.subjectName,
+    isHigherMath: initialPaperCfg.isHigherMath,
+    streak: 0,
+    runScore: 0,
+    totalRunTime: 0,
+    progress: 0,
+    score: 0,
+    closeCalls: 0,
+    fails: savedStats.totalCaught,
+    bestProgress: savedStats.highestFailedProgress,
+    elapsedTime: 0,
+    timeRemaining: initialPaperCfg.timeLimit,
+    caughtMessage: '',
+    caughtReason: '',
+  });
+
+  const prevUiStatusRef = useRef<GameStatus>(initialStatus);
+  const savedStatsRef = useRef<PersistentStats>(savedStats);
+  savedStatsRef.current = savedStats;
+
+  // Sync body dataset state and trigger ClassroomAudio sound effects on status transitions
+  useEffect(() => {
+    if (uiStatus === 'caught' || uiStatus === 'timeout' || uiStatus === 'won') {
+      document.body.dataset.state = 'gameover';
+    } else if (uiStatus === 'intro' || uiStatus === 'escaping') {
+      document.body.dataset.state = 'playing';
+    } else {
+      document.body.dataset.state = uiStatus;
+    }
+
+    const prevStatus = prevUiStatusRef.current;
+    prevUiStatusRef.current = uiStatus;
+    const effect = getSoundEffectForStatusTransition(prevStatus, uiStatus);
+    if (effect && uiStatus !== 'timeout') {
+      audioRef.current.playEffect(effect);
+    }
+  }, [uiStatus]);
+
+  const handlePlayerNameChange = useCallback((rawValue: string) => {
+    const nextVal = rawValue.slice(0, MAX_STUDENT_NAME_LENGTH);
+    setPlayerName(nextVal);
+    const clean = sanitizeStudentName(nextVal);
+    if (isValidPlayerName(clean)) {
+      setNameError(null);
+    }
+    const updated: PersistentStats = {
+      ...savedStatsRef.current,
+      playerName: clean,
+    };
+    setSavedStats(updated);
+    savePersistentStats(updated);
+  }, []);
+
+  const startStageRun = useCallback((stageIdx: number, skipIntro = false) => {
+    const cleanName = sanitizeStudentName(playerNameRef.current);
+    if (!isValidPlayerName(cleanName)) {
+      setNameError('Write your name first to enter the exam hall!');
+      playerNameInputRef.current?.focus();
+      return;
+    }
+
+    audioRef.current.unlock();
+    holdingWriteRef.current = false;
+    setNameError(null);
+    setShowLoadout(false);
+    setConfirmResetStats(false);
+    setNewlyUnlocked([]);
+    setRunHistory([]);
+    setMarksheetCopied(false);
+
+    const stats = savedStatsRef.current;
+    const safeStage = Math.max(0, Math.min(stats.highestStageUnlocked, stageIdx));
+    const startPaper = safeStage + 1;
+    const startStatus: GameStatus = !skipIntro && safeStage === 0 ? 'intro' : 'playing';
+
+    simRef.current = createInitialSimState(
+      simRef.current.fails,
+      simRef.current.bestProgress,
+      startStatus,
+      Math.random,
+      stats.rageQuits,
+      safeStage,
+      stats.highestStageUnlocked,
+      0,
+      startPaper,
+      0,
+      0
+    );
+    setSelectedStageIndex(safeStage);
+    setActivePaperNumber(startPaper);
+    setActiveStreak(0);
+    setUiStatus(startStatus);
+    setResetSignal((s) => s + 1);
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+  }, []);
+
+  const startFromTitle = useCallback(() => {
+    startStageRun(selectedStageIndex, false);
+  }, [selectedStageIndex, startStageRun]);
+
+  const startOrRestartGame = useCallback(() => {
+    startStageRun(selectedStageIndex, true);
+  }, [selectedStageIndex, startStageRun]);
+
+  const skipIntro = useCallback(() => {
+    if (simRef.current.status !== 'intro') return;
+    audioRef.current.unlock();
+    holdingWriteRef.current = false;
+    skipIntroInSim(simRef.current);
+    setUiStatus('playing');
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+  }, []);
+
+  const advanceToNextPaper = useCallback(() => {
+    audioRef.current.unlock();
+    holdingWriteRef.current = false;
+    setNewlyUnlocked([]);
+    const nextSim = createNextPaperSimState(simRef.current);
+    simRef.current = nextSim;
+    setSelectedStageIndex(nextSim.stageIndex);
+    setActivePaperNumber(nextSim.paperNumber);
+    setActiveStreak(nextSim.streak);
+    setUiStatus('playing');
+    setResetSignal((s) => s + 1);
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+  }, []);
+
+  const togglePause = useCallback(() => {
+    const cur = simRef.current.status;
+    if (cur === 'playing') {
+      holdingWriteRef.current = false;
+      simRef.current.isHoldingWrite = false;
+      simRef.current.status = 'paused';
+      setUiStatus('paused');
+    } else if (cur === 'paused') {
+      audioRef.current.unlock();
+      simRef.current.status = 'playing';
+      setUiStatus('playing');
+      if (document.activeElement instanceof HTMLElement) {
+        document.activeElement.blur();
+      }
+    }
+  }, []);
+
+  const returnToTitle = useCallback(() => {
+    holdingWriteRef.current = false;
+    setNewlyUnlocked([]);
+    const nextSim = returnToTitleFromSim(simRef.current);
+    simRef.current = nextSim;
+
+    const updatedStats: PersistentStats = {
+      ...savedStatsRef.current,
+      rageQuits: nextSim.rageQuits,
+    };
+    setSavedStats(updatedStats);
+    savePersistentStats(updatedStats);
+
+    setFails(nextSim.fails);
+    setBestProgress(nextSim.bestProgress);
+    setActiveStreak(0);
+    setSelectedStageIndex(nextSim.levelIndex);
+    setActivePaperNumber(nextSim.paperNumber);
+    setUiStatus('title');
+    setResetSignal((s) => s + 1);
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+  }, []);
+
+  const handleToggleMute = useCallback(() => {
+    const nextMuted = audioRef.current.toggleMute();
+    setIsMuted(nextMuted);
+    if (!nextMuted) {
+      audioRef.current.unlock();
+    }
+  }, []);
+
+  const handleStatusChange = useCallback((nextSnap: SnapshotStats) => {
+    holdingWriteRef.current = false;
+    setSnapshot(nextSnap);
+    setFails(nextSnap.fails);
+    setBestProgress(nextSnap.bestProgress);
+    setActiveStreak(nextSnap.streak);
+    setSelectedStageIndex(nextSnap.stageIndex);
+    setActivePaperNumber(nextSnap.paperNumber);
+
+    if (prevUiStatusRef.current === 'intro' && nextSnap.status === 'playing') {
+      simRef.current.status = 'paused';
+      setUiStatus('paused');
+      setShowTutorial(true);
+      return;
+    }
+
+    setUiStatus(nextSnap.status);
+
+    if (
+      nextSnap.status !== 'won' &&
+      nextSnap.status !== 'caught' &&
+      nextSnap.status !== 'timeout'
+    ) {
+      return;
+    }
+
+    const prevStats = savedStatsRef.current;
+    let nextStats = prevStats;
+    setMarksheetCopied(false);
+    const entryStatus: SubjectMarksheetEntry['status'] =
+      nextSnap.status === 'won'
+        ? 'passed'
+        : nextSnap.status === 'timeout'
+        ? 'timeout'
+        : 'caught';
+    setRunHistory((prev) => [
+      ...prev,
+      {
+        subjectNumber: nextSnap.paperNumber,
+        subjectName: nextSnap.subjectName,
+        progress: nextSnap.progress,
+        status: entryStatus,
+        closeCalls: nextSnap.closeCalls,
+      },
+    ]);
+    if (nextSnap.status === 'won') {
+      nextStats = applyCompletedPaperStats(prevStats, {
+        newStreak: nextSnap.streak,
+        paperScore: nextSnap.score,
+        stageUnlocked: Math.min(TOTAL_SUBJECTS - 1, nextSnap.paperNumber),
+      });
+    } else if (nextSnap.status === 'caught' || nextSnap.status === 'timeout') {
+      nextStats = applyFailedRunStats(prevStats, {
+        progress: nextSnap.progress,
+        wasCaught: nextSnap.status === 'caught',
+        earnedScore:
+          nextSnap.progress >= 25 ? Math.floor(nextSnap.progress * 1.2) : 0,
+      });
+    }
+
+    setSavedStats(nextStats);
+    savePersistentStats(nextStats);
+    simRef.current.highestUnlockedLevel = nextStats.highestStageUnlocked;
+  }, []);
+
+  const closeTutorialAndPlay = useCallback(() => {
+    setShowTutorial(false);
+    if (simRef.current.status === 'paused') {
+      audioRef.current.unlock();
+      simRef.current.status = 'playing';
+      setUiStatus('playing');
+    }
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+  }, []);
+
+  const openTutorialFromHud = useCallback(() => {
+    if (simRef.current.status === 'playing') {
+      holdingWriteRef.current = false;
+      simRef.current.isHoldingWrite = false;
+      simRef.current.status = 'paused';
+      setUiStatus('paused');
+    }
+    setShowTutorial(true);
+  }, []);
+
+  const handleStatsTick = useCallback((nextBest: number, nextFails: number) => {
+    setBestProgress(nextBest);
+    setFails(nextFails);
+  }, []);
+
+  const handleEquipCosmetic = useCallback(
+    (category: 'pen' | 'cover' | 'deskItem', id: string) => {
+      const prev = savedStatsRef.current;
+      const nextEquipped: EquippedCosmetics = { ...prev.equipped };
+      if (category === 'pen') nextEquipped.penId = id;
+      if (category === 'cover') nextEquipped.coverId = id;
+      if (category === 'deskItem') nextEquipped.deskItemId = id;
+
+      const updated: PersistentStats = {
+        ...prev,
+        equipped: nextEquipped,
+      };
+      setSavedStats(updated);
+      savePersistentStats(updated);
+    },
+    []
+  );
+
+  const handleBuyCosmetic = useCallback((item: CosmeticItem) => {
+    const prev = savedStatsRef.current;
+    const { purchased, nextStats } = purchaseCosmeticInStats(prev, item);
+    if (!purchased) return;
+    audioRef.current.unlock();
+    audioRef.current.playUnlockChime();
+    setSavedStats(nextStats);
+    savePersistentStats(nextStats);
+  }, []);
+
+  const handleBuyPowerUp = useCallback((id: PowerUpId) => {
+    const prev = savedStatsRef.current;
+    const { purchased, nextStats } = purchasePowerUpInStats(prev, id);
+    if (!purchased) return;
+    audioRef.current.unlock();
+    audioRef.current.playUnlockChime();
+    setSavedStats(nextStats);
+    savePersistentStats(nextStats);
+  }, []);
+
+  const handleUsePowerUp = useCallback((id: PowerUpId) => {
+    if (simRef.current.status !== 'playing') return;
+    const prev = savedStatsRef.current;
+    if ((prev.inventory[id] ?? 0) <= 0) return;
+
+    const activated =
+      id === 'chalkToss'
+        ? activateChalkTossInSim(simRef.current)
+        : activateSilentGelInSim(simRef.current);
+    if (!activated) return;
+
+    const { consumed, nextStats } = consumePowerUpInStats(prev, id);
+    if (!consumed) return;
+
+    audioRef.current.unlock();
+    if (id === 'chalkToss') {
+      audioRef.current.playPaperWhoosh();
+    } else {
+      audioRef.current.playUnlockChime();
+    }
+    setSavedStats(nextStats);
+    savePersistentStats(nextStats);
+  }, []);
+
+  const handleResetSavedStats = useCallback(() => {
+    const fresh = resetPersistentStats();
+    setSavedStats(fresh);
+    setPlayerName('');
+    setNameError(null);
+    setSelectedStageIndex(0);
+    setFails(0);
+    setBestProgress(0);
+    setActiveStreak(0);
+    setConfirmResetStats(false);
+    simRef.current = createInitialSimState(
+      0,
+      0,
+      'title',
+      Math.random,
+      0,
+      0,
+      0,
+      0,
+      1,
+      0
+    );
+  }, []);
+
+  // Global Keyboard & Pointer Hygiene
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const isTypingInInput =
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement;
+
+      if (isTypingInInput) {
+        if (
+          e.code === 'Enter' &&
+          simRef.current.status === 'title' &&
+          !showLoadout
+        ) {
+          e.preventDefault();
+          startFromTitle();
+        }
+        return;
+      }
+
+      if (e.repeat) return;
+
+      const status = simRef.current.status;
+
+      if (e.code === 'KeyM') {
+        e.preventDefault();
+        handleToggleMute();
+        return;
+      }
+
+      if (e.code === 'KeyR') {
+        if (
+          status === 'intro' ||
+          status === 'playing' ||
+          status === 'paused' ||
+          status === 'caught' ||
+          status === 'timeout' ||
+          status === 'won'
+        ) {
+          e.preventDefault();
+          startOrRestartGame();
+          return;
+        }
+      }
+
+      if (showTutorial) {
+        if (e.code === 'Escape' || e.code === 'Space' || e.code === 'Enter') {
+          e.preventDefault();
+          closeTutorialAndPlay();
+        }
+        return;
+      }
+
+      if (e.code === 'Escape' && showLoadout) {
+        e.preventDefault();
+        setShowLoadout(false);
+        return;
+      }
+
+      if (e.code === 'Escape' || e.code === 'KeyP') {
+        if (status === 'playing' || status === 'paused') {
+          e.preventDefault();
+          togglePause();
+          return;
+        }
+      }
+
+      if (status === 'intro' && (e.code === 'Space' || e.code === 'Enter')) {
+        e.preventDefault();
+        skipIntro();
+        return;
+      }
+
+      if (
+        status === 'title' &&
+        !showLoadout &&
+        (e.code === 'Space' || e.code === 'Enter')
+      ) {
+        e.preventDefault();
+        startFromTitle();
+        return;
+      }
+
+      if (
+        (status === 'caught' || status === 'timeout') &&
+        e.code === 'Enter'
+      ) {
+        e.preventDefault();
+        startOrRestartGame();
+        return;
+      }
+
+      if (status === 'won' && e.code === 'Enter') {
+        e.preventDefault();
+        if (simRef.current.isHigherMath) {
+          startStageRun(0, false);
+        } else {
+          advanceToNextPaper();
+        }
+        return;
+      }
+
+      if (status === 'playing' && e.code === 'KeyQ') {
+        e.preventDefault();
+        handleUsePowerUp('chalkToss');
+        return;
+      }
+
+      if (status === 'playing' && e.code === 'KeyE') {
+        e.preventDefault();
+        handleUsePowerUp('silentGel');
+        return;
+      }
+
+      if (status === 'playing' && e.code === 'Space') {
+        e.preventDefault();
+        audioRef.current.unlock();
+        holdingWriteRef.current = true;
+      }
+    };
+
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.code === 'Space') {
+        holdingWriteRef.current = false;
+      }
+    };
+
+    const onBlurOrHide = () => {
+      holdingWriteRef.current = false;
+    };
+
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onBlurOrHide);
+    document.addEventListener('visibilitychange', onBlurOrHide);
+
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onBlurOrHide);
+      document.removeEventListener('visibilitychange', onBlurOrHide);
+    };
+  }, [
+    advanceToNextPaper,
+    closeTutorialAndPlay,
+    handleToggleMute,
+    handleUsePowerUp,
+    showLoadout,
+    showTutorial,
+    skipIntro,
+    startFromTitle,
+    startOrRestartGame,
+    startStageRun,
+    togglePause,
+  ]);
+
+  // Left-mouse / touch hold anywhere on the gameplay viewport (outside utility buttons)
+  const activePointerIdRef = useRef<number | null>(null);
+
+  const handleViewportPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (simRef.current.status !== 'playing') return;
+    if (e.button !== 0 && e.pointerType === 'mouse') return;
+    const target = e.target as HTMLElement;
+    if (target.closest('[data-utility-btn="true"]') || target.closest('input')) {
+      return;
+    }
+    activePointerIdRef.current = e.pointerId;
+    audioRef.current.unlock();
+    holdingWriteRef.current = true;
+  };
+
+  const handleViewportPointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (
+      activePointerIdRef.current === null ||
+      activePointerIdRef.current === e.pointerId
+    ) {
+      activePointerIdRef.current = null;
+      holdingWriteRef.current = false;
+    }
+  };
+
+  const isGameOver =
+    uiStatus === 'caught' || uiStatus === 'timeout' || uiStatus === 'won';
+  const currentPaperCfg = getPaperStageConfig(activePaperNumber);
+  const selectedStageCfg = getPaperStageConfig(selectedStageIndex + 1);
+  const trapWidthPct = Math.max(5, 100 - currentPaperCfg.trapThreshold);
+  const availablePoints = getAvailablePoints(savedStats);
+
+  return (
+    <div
+      className="relative w-screen h-[100dvh] overflow-hidden select-none bg-[#0b0d12] text-[#f5efe6]"
+      onPointerDown={handleViewportPointerDown}
+      onPointerUp={handleViewportPointerUp}
+      onPointerCancel={handleViewportPointerUp}
+      onPointerLeave={handleViewportPointerUp}
+      onContextMenu={(e) => {
+        if (uiStatus === 'playing' || uiStatus === 'intro') {
+          e.preventDefault();
+        }
+      }}
+    >
+      {/* Isolated 3D WebGL Canvas */}
+      <ClassroomCanvas
+        simRef={simRef}
+        holdingWriteRef={holdingWriteRef}
+        hudRefs={hudRefs}
+        audioRef={audioRef}
+        equippedCosmetics={savedStats.equipped}
+        playerName={playerName}
+        onStatusChange={handleStatusChange}
+        onStatsTick={handleStatsTick}
+        resetSignal={resetSignal}
+      />
+
+      {/* Crimson Screen Flash Overlay (mutated directly by 60fps loop) */}
+      <div
+        ref={(el) => {
+          hudRefs.current.flashOverlay = el;
+        }}
+        className="pointer-events-none fixed inset-0 bg-red-600 opacity-0 transition-none"
+      />
+
+      {/* INTRO: EXAM HALL ENTRY & SIT-DOWN OVERLAY */}
+      {uiStatus === 'intro' && (
+        <div className="pointer-events-none fixed inset-0 flex flex-col justify-between p-5 sm:p-8">
+          <div className="flex items-start justify-between gap-4">
+            <div className="rounded-lg border border-amber-500/35 bg-[#12151d]/90 px-4 py-2 shadow-lg">
+              <div className="text-[10px] font-bold uppercase tracking-[0.18em] text-amber-400/80">
+                Exam Hall Entry
+              </div>
+              <div className="text-sm font-extrabold text-amber-100">
+                Subject 1/{TOTAL_SUBJECTS} · Bangla
+              </div>
+            </div>
+
+            <button
+              type="button"
+              data-utility-btn="true"
+              data-testid="skip-intro-btn"
+              onClick={skipIntro}
+              className="pointer-events-auto px-3.5 py-2.5 sm:px-4 sm:py-2 rounded-lg border border-amber-400/55 bg-[#12151d]/92 hover:bg-amber-500 hover:text-[#0b0d12] text-xs font-extrabold uppercase tracking-wider text-amber-200 shadow-lg transition-colors whitespace-nowrap cursor-pointer"
+            >
+              Skip Intro<span className="hidden sm:inline"> (Space)</span>
+            </button>
+          </div>
+
+          <div className="flex justify-center pb-4">
+            <div
+              data-testid="intro-caption-box"
+              className="max-w-xl rounded-xl border border-amber-500/45 bg-[#0d1017]/92 px-5 py-3.5 text-center shadow-2xl"
+            >
+              <div className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-amber-400 mb-1">
+                <span
+                  ref={(el) => {
+                    hudRefs.current.introTitle = el;
+                  }}
+                >
+                  Exam Hall · 1/6
+                </span>
+              </div>
+              <span
+                ref={(el) => {
+                  hudRefs.current.introCaption = el;
+                }}
+                className="text-sm sm:text-base font-bold italic text-amber-100"
+              >
+                Exam hall-e dhuklam... ajke to Bangla 1st Paper!
+              </span>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ESCAPING CUTSCENE OVERLAY */}
+      {uiStatus === 'escaping' && (
+        <div className="pointer-events-none fixed inset-0 flex flex-col justify-end items-center p-6 sm:p-10">
+          <div
+            data-testid="escape-caption-box"
+            className="max-w-xl rounded-xl border border-emerald-400/60 bg-[#0c1613]/92 px-6 py-3.5 text-center shadow-[0_0_32px_rgba(16,185,129,0.3)]"
+          >
+            <div className="text-[10px] font-bold uppercase tracking-[0.2em] text-emerald-400 mb-1">
+              Higher Math 100% · Door Open!
+            </div>
+            <span
+              ref={(el) => {
+                hudRefs.current.escapeCaption = el;
+              }}
+              className="text-base sm:text-lg font-extrabold text-emerald-100"
+            >
+              Higher Math 100%! Stand up &amp; sprint for the door!
+            </span>
+          </div>
+        </div>
+      )}
+
+      {/* PLAYING / PAUSED HUD OVERLAY */}
+      {(uiStatus === 'playing' || uiStatus === 'paused') && (
+        <div className="pointer-events-none fixed inset-0 flex flex-col justify-between p-2.5 sm:p-6">
+          {/* Dynamic Sweat Border Droplet Overlay */}
+          <canvas
+            ref={(el) => {
+              hudRefs.current.sweatCanvas = el;
+            }}
+            data-testid="hud-sweat-overlay"
+            data-active="false"
+            data-droplets="0"
+            className="pointer-events-none fixed inset-0 w-screen h-[100dvh]"
+          />
+
+          {/* Top Bar (responsive: compact 2-row on phones, 3-col on desktop) */}
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-start justify-between gap-2 sm:gap-4">
+            {/* Mobile Row 1: Stats + Utility Buttons side-by-side */}
+            <div className="flex items-center justify-between gap-2 sm:contents">
+              {/* Top-Left: Subject, Streak, Score, Fails */}
+              <div className="flex items-center gap-2 sm:gap-3 rounded-lg border border-amber-500/25 bg-[#12151d]/90 px-2.5 py-1.5 sm:px-3.5 sm:py-2 shadow-lg">
+                <div>
+                  <div className="text-[9px] sm:text-[10px] font-semibold tracking-wider text-amber-400/75">
+                    Subj
+                  </div>
+                  <div
+                    className="text-sm sm:text-xl font-bold leading-none text-amber-300 tabular-nums"
+                    data-testid="hud-level"
+                  >
+                    {activePaperNumber}/{TOTAL_SUBJECTS}
+                  </div>
+                </div>
+                <div className="h-5 sm:h-7 w-px bg-amber-500/20" />
+                <div>
+                  <div className="text-[9px] sm:text-[10px] font-semibold tracking-wider text-amber-400/75">
+                    Streak
+                  </div>
+                  <div
+                    className="text-sm sm:text-xl font-bold leading-none text-amber-100 tabular-nums"
+                    data-testid="hud-streak"
+                  >
+                    {activeStreak}
+                  </div>
+                </div>
+                <div className="h-5 sm:h-7 w-px bg-amber-500/20" />
+                <div>
+                  <div className="text-[9px] sm:text-[10px] font-semibold tracking-wider text-amber-400/75">
+                    Score
+                  </div>
+                  <div className="text-sm sm:text-xl font-bold leading-none text-emerald-300 tabular-nums">
+                    <span
+                      ref={(el) => {
+                        hudRefs.current.scoreText = el;
+                      }}
+                      data-testid="hud-score"
+                    >
+                      0
+                    </span>
+                  </div>
+                </div>
+                <div className="h-5 sm:h-7 w-px bg-amber-500/20" />
+                <div>
+                  <div className="text-[9px] sm:text-[10px] font-semibold tracking-wider text-amber-400/75">
+                    Fails
+                  </div>
+                  <div
+                    className="text-sm sm:text-xl font-bold leading-none text-amber-100 tabular-nums"
+                    data-testid="hud-fails"
+                  >
+                    {fails}
+                  </div>
+                </div>
+              </div>
+
+              {/* Top-Right: Utility Icon Controls */}
+              <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-2 sm:order-3">
+                <button
+                  type="button"
+                  data-utility-btn="true"
+                  tabIndex={-1}
+                  aria-label={isMuted ? 'Unmute audio (M)' : 'Mute audio (M)'}
+                  title={isMuted ? 'Unmute (M)' : 'Mute (M)'}
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    handleToggleMute();
+                  }}
+                  className="flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-lg border border-amber-500/25 bg-[#12151d]/90 text-amber-200 hover:border-amber-400/60 hover:text-amber-400 transition-colors cursor-pointer"
+                >
+                  {isMuted ? (
+                    <VolumeX className="w-4 h-4" />
+                  ) : (
+                    <Volume2 className="w-4 h-4" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  data-utility-btn="true"
+                  tabIndex={-1}
+                  aria-label={
+                    uiStatus === 'paused' ? 'Resume game (P)' : 'Pause game (P)'
+                  }
+                  title={uiStatus === 'paused' ? 'Resume (P)' : 'Pause (P)'}
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    togglePause();
+                  }}
+                  className="flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-lg border border-amber-500/25 bg-[#12151d]/90 text-amber-200 hover:border-amber-400/60 hover:text-amber-400 transition-colors cursor-pointer"
+                >
+                  {uiStatus === 'paused' ? (
+                    <Play className="w-4 h-4" />
+                  ) : (
+                    <Pause className="w-4 h-4" />
+                  )}
+                </button>
+                <button
+                  type="button"
+                  data-utility-btn="true"
+                  tabIndex={-1}
+                  aria-label="Restart run (R)"
+                  title="Instant Restart (R)"
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    startOrRestartGame();
+                  }}
+                  className="flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-lg border border-amber-500/25 bg-[#12151d]/90 text-amber-200 hover:border-amber-400/60 hover:text-amber-400 transition-colors cursor-pointer"
+                >
+                  <RotateCcw className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  data-utility-btn="true"
+                  tabIndex={-1}
+                  aria-label="How to Play"
+                  title="How to Play"
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    openTutorialFromHud();
+                  }}
+                  className="flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-lg border border-amber-500/25 bg-[#12151d]/90 text-amber-200 hover:border-amber-400/60 hover:text-amber-400 transition-colors cursor-pointer"
+                >
+                  <HelpCircle className="w-4 h-4" />
+                </button>
+                <button
+                  type="button"
+                  data-utility-btn="true"
+                  tabIndex={-1}
+                  aria-label="Quit to title"
+                  title="Quit to Title"
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    returnToTitle();
+                  }}
+                  className="flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-lg border border-orange-500/30 bg-[#12151d]/90 text-orange-300 hover:border-orange-400 hover:text-orange-200 transition-colors cursor-pointer"
+                >
+                  <LogOut className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            {/* Top-Center: Assignment Progress + Noise/Suspicion Meters */}
+            <div className="w-full sm:flex-1 sm:max-w-2xl sm:mx-auto sm:order-2">
+              <div className="rounded-lg border border-amber-500/30 bg-[#12151d]/92 px-3 py-2 sm:px-4 sm:py-2.5 shadow-xl">
+                <div className="flex items-center justify-between gap-2 sm:gap-4 mb-1.5 sm:mb-2">
+                  <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+                    <span className="text-[11px] sm:text-xs font-semibold tracking-wide text-amber-200/90 truncate">
+                      {currentPaperCfg.stageName}
+                    </span>
+                    {currentPaperCfg.isHigherMath && (
+                      <span className="rounded border border-red-500/55 bg-red-500/15 px-1.5 py-0.5 text-[9px] sm:text-[10px] font-extrabold uppercase tracking-wider text-red-300 shrink-0">
+                        Finale
+                      </span>
+                    )}
+                  </div>
+                  <span className="inline-flex items-center gap-1 text-xs sm:text-sm font-extrabold tabular-nums shrink-0">
+                    <Clock className="w-3.5 h-3.5 text-amber-400" />
+                    <span
+                      ref={(el) => {
+                        hudRefs.current.timerText = el;
+                      }}
+                      data-testid="hud-timer"
+                      data-urgent="false"
+                      className="text-amber-100 data-[urgent=true]:text-red-400"
+                    >
+                      {currentPaperCfg.timeLimit.toFixed(1)}s
+                    </span>
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2.5 sm:gap-3 items-end">
+                  {/* Assignment Progress Bar */}
+                  <div>
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <span className="text-[11px] font-bold tracking-wider text-amber-300/85">
+                        Assignment
+                      </span>
+                      <span
+                        ref={(el) => {
+                          hudRefs.current.progressText = el;
+                        }}
+                        className="text-sm font-extrabold leading-none text-amber-400 tabular-nums"
+                        data-testid="hud-progress"
+                      >
+                        0%
+                      </span>
+                    </div>
+                    <div className="relative h-2.5 w-full overflow-hidden rounded-sm bg-[#090b10] border border-white/10">
+                      <div
+                        className="absolute top-0 bottom-0 right-0 bg-red-500/15 border-l border-red-500/50"
+                        style={{ width: `${trapWidthPct}%` }}
+                        title="Danger Trap Zone"
+                      />
+                      <div
+                        ref={(el) => {
+                          hudRefs.current.progressFill = el;
+                        }}
+                        className="h-full w-full origin-left bg-amber-500"
+                        style={{ transform: 'scaleX(0)' }}
+                      />
+                    </div>
+                  </div>
+
+                  {/* Noise / Suspicion Meter */}
+                  <div
+                    ref={(el) => {
+                      hudRefs.current.noiseBadge = el;
+                    }}
+                    data-danger="false"
+                    data-testid="hud-noise-meter"
+                    className="group"
+                  >
+                    <div className="flex items-center justify-between gap-2 mb-1">
+                      <span className="text-[11px] font-bold tracking-wider text-sky-300/85 group-data-[danger=true]:text-red-400">
+                        Noise / Suspicion
+                      </span>
+                      <span
+                        ref={(el) => {
+                          hudRefs.current.noiseText = el;
+                        }}
+                        data-testid="hud-noise"
+                        className="text-sm font-extrabold leading-none text-sky-300 group-data-[danger=true]:text-red-400 tabular-nums"
+                      >
+                        0%
+                      </span>
+                    </div>
+                    <div className="relative h-2.5 w-full overflow-hidden rounded-sm bg-[#090b10] border border-white/10 group-data-[danger=true]:border-red-500/60">
+                      {/* High-Suspicion Danger Threshold Line */}
+                      <div
+                        className="absolute top-0 bottom-0 right-0 bg-red-500/15 border-l border-red-500/65"
+                        style={{ width: `${100 - NOISE_DANGER_THRESHOLD}%` }}
+                        title="Sir Hears Above 75%"
+                      />
+                      <div
+                        ref={(el) => {
+                          hudRefs.current.noiseFill = el;
+                        }}
+                        className="h-full w-full origin-left bg-sky-400"
+                        style={{ transform: 'scaleX(0)' }}
+                      />
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              {/* Compact Sir Cue + Feint Bait + Close Call + Heartbeat */}
+              <div className="mt-2 flex flex-col items-center gap-2">
+                <div
+                  ref={(el) => {
+                    hudRefs.current.sirStatusBadge = el;
+                  }}
+                  data-alert="writing"
+                  className="inline-flex items-center gap-2 rounded-md border border-white/10 bg-[#12151d]/90 px-3 py-1 text-[11px] font-bold tracking-[0.14em] uppercase shadow data-[alert=writing]:border-emerald-500/35 data-[alert=writing]:text-emerald-300 data-[alert=warning]:border-amber-400/60 data-[alert=warning]:text-amber-300 data-[alert=danger]:border-red-500/70 data-[alert=danger]:text-red-400"
+                >
+                  <span
+                    ref={(el) => {
+                      hudRefs.current.sirStatusLabel = el;
+                    }}
+                  >
+                    SIR SLEEPING · COPY JUBAYER!
+                  </span>
+                </div>
+
+                {/* Sir Mind-Game Feint / Drowsy Snort Cue */}
+                <div
+                  ref={(el) => {
+                    hudRefs.current.feintWrap = el;
+                  }}
+                  data-testid="hud-feint-cue"
+                  data-visible="false"
+                  style={{ display: 'none' }}
+                  className="items-center justify-center"
+                >
+                  <div className="rounded-md border border-amber-400/50 bg-[#1b160c]/95 px-3 py-1 text-xs font-bold tracking-wider uppercase text-amber-300 shadow">
+                    <span
+                      ref={(el) => {
+                        hudRefs.current.feintText = el;
+                      }}
+                    >
+                      Sir Fake-Out! Stay Sharp!
+                    </span>
+                  </div>
+                </div>
+
+                {/* Higher Math 99% -> 82% Slip Trap Banner */}
+                <div
+                  ref={(el) => {
+                    hudRefs.current.higherMathSlipWrap = el;
+                  }}
+                  data-testid="hud-higher-math-slip"
+                  data-visible="false"
+                  style={{ display: 'none' }}
+                  className="items-center justify-center"
+                >
+                  <div className="rounded-lg border-2 border-red-500/85 bg-[#240b10]/95 px-4 py-1.5 shadow-[0_0_28px_rgba(239,68,68,0.45)]">
+                    <span
+                      ref={(el) => {
+                        hudRefs.current.higherMathSlipText = el;
+                      }}
+                      className="text-xs font-black tracking-wide text-red-200"
+                    >
+                      Higher Math-er formula bhul! 82% e abar hisab koro!
+                    </span>
+                  </div>
+                </div>
+
+                {/* Close Call Risk Bonus Popup */}
+                <div
+                  ref={(el) => {
+                    hudRefs.current.closeCallWrap = el;
+                  }}
+                  data-testid="hud-close-call"
+                  data-visible="false"
+                  style={{ display: 'none' }}
+                  className="items-center justify-center"
+                >
+                  <div
+                    ref={(el) => {
+                      hudRefs.current.closeCallCard = el;
+                    }}
+                    className="inline-flex items-center gap-2 rounded-lg border border-amber-400/80 bg-[#1e170a]/95 px-3.5 py-1.5 shadow-[0_0_24px_rgba(245,158,11,0.35)] will-change-transform"
+                  >
+                    <span
+                      ref={(el) => {
+                        hudRefs.current.closeCallDetail = el;
+                      }}
+                      className="text-xs font-black tracking-[0.14em] uppercase text-amber-300 tabular-nums"
+                    >
+                      CLOSE CALL! +Bonus (+4% · +250 PTS)
+                    </span>
+                  </div>
+                </div>
+
+                {/* Visual Heartbeat Monitor HUD (only visible > 80% progress) */}
+                <div
+                  ref={(el) => {
+                    hudRefs.current.heartbeatWrap = el;
+                  }}
+                  data-testid="hud-heartbeat"
+                  data-visible="false"
+                  style={{ display: 'none' }}
+                  className="items-center justify-center"
+                >
+                  <div
+                    ref={(el) => {
+                      hudRefs.current.heartbeatCard = el;
+                    }}
+                    data-testid="hud-heartbeat-card"
+                    style={{ transform: 'scale(1)' }}
+                    className="inline-flex items-center gap-2.5 rounded-lg border border-red-500/75 bg-[#1c0d12]/95 px-3.5 py-1.5 shadow-[0_0_24px_rgba(239,68,68,0.35)] will-change-transform"
+                  >
+                    <svg
+                      viewBox="0 0 24 24"
+                      className="w-5 h-5 text-red-500 shrink-0"
+                      fill="currentColor"
+                      aria-hidden="true"
+                    >
+                      <path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z" />
+                    </svg>
+                    <svg
+                      viewBox="0 0 64 20"
+                      className="w-14 h-4 text-red-400 shrink-0"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      aria-hidden="true"
+                    >
+                      <polyline points="0,11 14,11 19,4 24,17 29,2 34,15 39,11 64,11" />
+                    </svg>
+                    <span
+                      ref={(el) => {
+                        hudRefs.current.heartbeatBpm = el;
+                      }}
+                      data-testid="hud-heartbeat-bpm"
+                      className="text-xs font-black tracking-[0.12em] uppercase text-red-300 tabular-nums"
+                    >
+                      83 BPM
+                    </span>
+                  </div>
+                </div>
+
+                {/* Active Silent Gel, Focus Combo & Chalk Toss Indicators */}
+                <div className="flex flex-wrap items-center justify-center gap-1.5">
+                  <span
+                    ref={(el) => {
+                      hudRefs.current.comboBadge = el;
+                    }}
+                    style={{ display: 'none' }}
+                    className="items-center rounded-md border border-amber-400/75 bg-[#201608]/95 px-2.5 py-1 text-[11px] font-black uppercase tracking-wider text-amber-300 shadow"
+                  >
+                    FOCUS COMBO x1.5
+                  </span>
+                  <span
+                    ref={(el) => {
+                      hudRefs.current.silentBadge = el;
+                    }}
+                    style={{ display: 'none' }}
+                    className="items-center gap-1.5 rounded-md border border-cyan-400/70 bg-[#0b1b24]/95 px-3 py-1 text-[11px] font-black uppercase tracking-wider text-cyan-300 shadow"
+                  >
+                    SILENT GEL 8.0s
+                  </span>
+                </div>
+
+                <div
+                  ref={(el) => {
+                    hudRefs.current.distractBanner = el;
+                  }}
+                  style={{ display: 'none' }}
+                  className="items-center justify-center rounded-md border border-emerald-400/75 bg-[#0b1f17]/95 px-3.5 py-1 text-xs font-black uppercase tracking-wider text-emerald-300 shadow"
+                >
+                  Chalk Toss! Sir Distracted!
+                </div>
+              </div>
+            </div>
+
+            {/* Top-Right utility controls moved into mobile Row 1 above */}
+          </div>
+
+          {/* Subtle Left-Edge Classroom Distraction Prompt */}
+          <div
+            ref={(el) => {
+              hudRefs.current.distractionWrap = el;
+            }}
+            data-testid="hud-distraction"
+            data-visible="false"
+            style={{ display: 'none' }}
+            className="pointer-events-none fixed left-3 bottom-24 sm:bottom-auto sm:left-5 sm:top-1/2 sm:-translate-y-1/2 max-w-[210px] sm:max-w-[230px]"
+          >
+            <div className="rounded-lg border border-sky-400/35 bg-[#0f1623]/92 px-3 py-2 sm:px-3.5 sm:py-2.5 shadow-lg">
+              <div className="text-[9px] sm:text-[10px] font-bold tracking-wider uppercase text-sky-300/80 mb-0.5">
+                Classroom Distraction
+              </div>
+              <span
+                ref={(el) => {
+                  hudRefs.current.distractionText = el;
+                }}
+                className="text-[11px] sm:text-xs font-medium text-sky-100 leading-snug block"
+              />
+            </div>
+          </div>
+
+          {/* Bottom Power-Ups + Mobile Touch Hold Pad + Desktop Hint */}
+          <div className="flex flex-col items-center gap-2 pb-1">
+            {(savedStats.inventory.chalkToss > 0 ||
+              savedStats.inventory.silentGel > 0) && (
+              <div className="pointer-events-auto flex items-center justify-center gap-2">
+                {savedStats.inventory.chalkToss > 0 && (
+                  <button
+                    type="button"
+                    data-utility-btn="true"
+                    data-testid="use-chalk-toss-btn"
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      handleUsePowerUp('chalkToss');
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-400/60 bg-[#0d1f17]/92 px-3 py-2 text-xs font-extrabold uppercase tracking-wider text-emerald-200 hover:bg-emerald-500/20 shadow-lg cursor-pointer"
+                  >
+                    <Sparkles className="w-3.5 h-3.5 text-emerald-400" />
+                    Chalk Toss ({savedStats.inventory.chalkToss})
+                    <span className="hidden sm:inline text-[10px] opacity-75">
+                      [Q]
+                    </span>
+                  </button>
+                )}
+                {savedStats.inventory.silentGel > 0 && (
+                  <button
+                    type="button"
+                    data-utility-btn="true"
+                    data-testid="use-silent-gel-btn"
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      handleUsePowerUp('silentGel');
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-cyan-400/60 bg-[#0b1b24]/92 px-3 py-2 text-xs font-extrabold uppercase tracking-wider text-cyan-200 hover:bg-cyan-500/20 shadow-lg cursor-pointer"
+                  >
+                    <VolumeOff className="w-3.5 h-3.5 text-cyan-400" />
+                    Silent Gel ({savedStats.inventory.silentGel})
+                    <span className="hidden sm:inline text-[10px] opacity-75">
+                      [E]
+                    </span>
+                  </button>
+                )}
+              </div>
+            )}
+            <div className="sm:hidden w-full max-w-xs px-2">
+              <div
+                ref={(el) => {
+                  hudRefs.current.mobileHoldPad = el;
+                }}
+                data-holding="false"
+                data-testid="mobile-hold-pad"
+                className="w-full rounded-xl border-2 border-amber-400/60 bg-[#12151d]/85 py-3.5 text-center text-xs font-black uppercase tracking-[0.14em] text-amber-200 shadow-[0_0_24px_rgba(245,158,11,0.25)] transition-colors data-[holding=true]:border-emerald-400 data-[holding=true]:bg-emerald-500/25 data-[holding=true]:text-emerald-200 data-[holding=true]:shadow-[0_0_28px_rgba(16,185,129,0.4)]"
+              >
+                HOLD ANYWHERE TO PEEK &amp; COPY
+              </div>
+            </div>
+            <p className="hidden sm:block rounded px-3 py-0.5 bg-[#0b0d12]/70 text-xs font-medium tracking-[0.12em] uppercase text-amber-100/80">
+              Hold Space or Left-Click to Peek &amp; Copy · Release to Freeze · R Instant Restart
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* TITLE SCREEN OVERLAY */}
+      {uiStatus === 'title' && (
+        <div className="fixed inset-0 overflow-y-auto overscroll-contain flex flex-col justify-between gap-4 p-4 sm:p-8 bg-gradient-to-b from-[#0b0d12]/80 via-transparent to-[#0b0d12]/85">
+          <div className="flex items-center justify-between gap-4">
+            {/* Persistent Career Summary (clean unboxed typographic row) */}
+            <div
+              className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-amber-100/80 tabular-nums"
+              data-testid="title-career-stats"
+            >
+              <span>
+                Best Streak:{' '}
+                <strong className="text-amber-300 font-bold" data-testid="stat-best-streak">
+                  {savedStats.bestStreak}
+                </strong>
+              </span>
+              <span aria-hidden="true" className="text-amber-500/40">
+                ·
+              </span>
+              <span>
+                Best Fail %:{' '}
+                <strong className="text-amber-200 font-bold" data-testid="stat-best-fail">
+                  {savedStats.highestFailedProgress}%
+                </strong>
+              </span>
+              <span aria-hidden="true" className="text-amber-500/40">
+                ·
+              </span>
+              <span>
+                Papers Done:{' '}
+                <strong className="text-emerald-300 font-bold" data-testid="stat-papers-done">
+                  {savedStats.totalPapersCompleted}
+                </strong>
+              </span>
+              <span aria-hidden="true" className="text-amber-500/40">
+                ·
+              </span>
+              <span>
+                Total Caught:{' '}
+                <strong className="text-red-300 font-bold" data-testid="stat-total-caught">
+                  {savedStats.totalCaught}
+                </strong>
+              </span>
+              <span aria-hidden="true" className="text-amber-500/40">
+                ·
+              </span>
+              <span>
+                Points:{' '}
+                <strong className="text-amber-400 font-bold" data-testid="stat-total-points">
+                  {savedStats.totalPoints}
+                </strong>
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              {!confirmResetStats ? (
+                <button
+                  type="button"
+                  onClick={() => setConfirmResetStats(true)}
+                  className="px-3 py-2 rounded-lg border border-white/10 bg-[#12151d]/85 text-xs font-medium text-amber-100/65 hover:text-amber-200 hover:border-white/25 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  Reset Stats
+                </button>
+              ) : (
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    data-testid="confirm-reset-stats"
+                    onClick={handleResetSavedStats}
+                    className="px-3 py-2 rounded-lg bg-red-600 hover:bg-red-500 text-xs font-bold text-white whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    Confirm Reset
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setConfirmResetStats(false)}
+                    className="px-2.5 py-2 rounded-lg border border-white/15 bg-[#12151d]/90 text-xs text-amber-100/80 whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              )}
+
+              <button
+                type="button"
+                tabIndex={-1}
+                aria-label={isMuted ? 'Unmute audio (M)' : 'Mute audio (M)'}
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  handleToggleMute();
+                }}
+                className="flex h-10 w-10 items-center justify-center rounded-lg border border-amber-500/30 bg-[#12151d]/90 text-amber-200 hover:border-amber-400 hover:text-amber-400 transition-colors cursor-pointer"
+              >
+                {isMuted ? (
+                  <VolumeX className="w-4 h-4" />
+                ) : (
+                  <Volume2 className="w-4 h-4" />
+                )}
+              </button>
+            </div>
+          </div>
+
+          {/* Title Lockup + 6-Subject Selector */}
+          <div className="max-w-3xl my-auto">
+            <svg
+              viewBox="0 0 640 160"
+              className="w-full max-w-[530px] mb-3 drop-shadow-[0_6px_18px_rgba(0,0,0,0.9)]"
+              role="img"
+              aria-label="6-Subject Exam Escape: Higher Math Finale"
+            >
+              <path
+                d="M10 14 L628 14 L620 144 L16 148 Z"
+                fill="rgba(16, 22, 28, 0.9)"
+                stroke="#d97706"
+                strokeWidth="3"
+              />
+              <path
+                d="M20 24 L616 24 L610 134 L24 137 Z"
+                fill="none"
+                stroke="rgba(251, 191, 36, 0.35)"
+                strokeWidth="1.5"
+                strokeDasharray="6 5"
+              />
+              <g transform="translate(34, 34)">
+                <rect
+                  x="0"
+                  y="6"
+                  width="24"
+                  height="15"
+                  rx="3"
+                  fill="#0f172a"
+                  stroke="#fbbf24"
+                  strokeWidth="2.5"
+                />
+                <rect
+                  x="30"
+                  y="6"
+                  width="24"
+                  height="15"
+                  rx="3"
+                  fill="#0f172a"
+                  stroke="#fbbf24"
+                  strokeWidth="2.5"
+                />
+                <line
+                  x1="24"
+                  y1="12"
+                  x2="30"
+                  y2="12"
+                  stroke="#fbbf24"
+                  strokeWidth="2.5"
+                />
+                <line
+                  x1="4"
+                  y1="11"
+                  x2="12"
+                  y2="11"
+                  stroke="#38bdf8"
+                  strokeWidth="2"
+                />
+                <line
+                  x1="34"
+                  y1="11"
+                  x2="42"
+                  y2="11"
+                  stroke="#38bdf8"
+                  strokeWidth="2"
+                />
+              </g>
+              <text
+                x="104"
+                y="55"
+                fill="#fbbf24"
+                fontSize="13.5"
+                fontWeight="700"
+                letterSpacing="3"
+                fontFamily="system-ui, sans-serif"
+              >
+                SIR GHURLEI SHESH · HIGHER MATH FINALE
+              </text>
+              <text
+                x="34"
+                y="112"
+                fill="#fef3c7"
+                fontSize="39"
+                fontWeight="900"
+                letterSpacing="0.5"
+                fontFamily="Georgia, serif"
+              >
+                6-SUBJECT EXAM ESCAPE
+              </text>
+            </svg>
+
+            <p className="text-sm sm:text-base text-amber-100/85 max-w-xl mb-4 leading-relaxed drop-shadow-[0_2px_6px_rgba(0,0,0,0.95)]">
+              Walk into the exam hall, copy Jubayer&apos;s khata from Bangla to Higher Math while Sir nods off, survive the 99% calculation trap, and sprint out the door when you hit 100%.
+            </p>
+
+            {/* 6-Subject Selector */}
+            <div className="mb-5">
+              <div className="text-xs font-semibold text-amber-300/80 mb-2">
+                Exam Hall Roster (1/6 to 6/6)
+              </div>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-w-2xl">
+                {SUBJECTS.map((subj) => {
+                  const locked = subj.stageIndex > savedStats.highestStageUnlocked;
+                  const selected = subj.stageIndex === selectedStageIndex;
+                  const stageCfg = getPaperStageConfig(subj.subjectNumber);
+                  return (
+                    <button
+                      key={subj.stageIndex}
+                      type="button"
+                      disabled={locked}
+                      data-testid={`subject-btn-${subj.subjectNumber}`}
+                      onClick={() => {
+                        if (!locked) {
+                          setSelectedStageIndex(subj.stageIndex);
+                          setActivePaperNumber(subj.subjectNumber);
+                        }
+                      }}
+                      className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left transition-colors ${
+                        locked
+                          ? 'border-white/10 bg-[#10131a]/65 text-white/35 cursor-not-allowed'
+                          : selected
+                          ? 'border-amber-400 bg-amber-500/20 text-amber-100 cursor-pointer'
+                          : 'border-amber-500/25 bg-[#12151d]/90 text-amber-200/85 hover:border-amber-400/60 cursor-pointer'
+                      }`}
+                    >
+                      <div className="min-w-0">
+                        <div className="text-[10px] font-semibold opacity-75 tabular-nums">
+                          Subject {subj.subjectNumber}/{TOTAL_SUBJECTS} · {stageCfg.timeLimit}s
+                        </div>
+                        <div className="text-xs font-extrabold leading-snug truncate">
+                          {subj.name}
+                        </div>
+                      </div>
+                      {locked && <Lock className="w-3.5 h-3.5 shrink-0" />}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="mt-2 text-xs text-amber-200/75">
+                <span className="font-bold text-amber-300">
+                  {selectedStageCfg.stageName}:
+                </span>{' '}
+                {STAGES[selectedStageIndex].subtitle}
+              </div>
+            </div>
+
+            {/* Required Player Nameplate Input */}
+            <div className="mb-4 max-w-md">
+              <label
+                htmlFor="player-name-input"
+                className="block text-xs font-bold uppercase tracking-wider text-amber-300/90 mb-1.5"
+              >
+                Your Desk Nameplate <span className="text-amber-400">*</span>
+              </label>
+              <input
+                ref={playerNameInputRef}
+                id="player-name-input"
+                data-testid="player-name-input"
+                type="text"
+                required
+                maxLength={MAX_STUDENT_NAME_LENGTH}
+                value={playerName}
+                onChange={(e) => handlePlayerNameChange(e.target.value)}
+                placeholder="Type your name to unlock seat (e.g. Saad)..."
+                aria-invalid={nameError ? 'true' : 'false'}
+                className={`w-full rounded-lg border px-3.5 py-2.5 text-sm font-bold tracking-wide bg-[#10131c]/95 text-amber-50 placeholder:text-amber-200/35 placeholder:font-normal focus:outline-none transition-colors ${
+                  nameError
+                    ? 'border-red-500 focus:border-red-400'
+                    : isValidPlayerName(playerName)
+                    ? 'border-emerald-400/60 focus:border-emerald-300'
+                    : 'border-amber-500/40 focus:border-amber-400'
+                }`}
+              />
+              {nameError && (
+                <p
+                  data-testid="player-name-error"
+                  role="alert"
+                  className="mt-1.5 inline-block rounded border border-red-500/45 bg-[#1b0b0f]/95 px-2.5 py-1 text-xs font-bold text-red-300 shadow"
+                >
+                  {nameError}
+                </p>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                data-start="true"
+                aria-disabled={!isValidPlayerName(playerName)}
+                onClick={startFromTitle}
+                className={`px-7 py-3.5 rounded-lg font-extrabold text-base tracking-wide uppercase transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  isValidPlayerName(playerName)
+                    ? 'bg-amber-500 hover:bg-amber-400 active:translate-y-px text-[#0b0d12] shadow-[0_6px_24px_rgba(245,158,11,0.35)]'
+                    : 'border border-amber-500/40 bg-[#1a1e29]/90 text-amber-200/75 hover:border-amber-400'
+                }`}
+              >
+                {isValidPlayerName(playerName)
+                  ? 'Enter Exam Hall'
+                  : 'Set Name & Enter Hall'}
+              </button>
+
+              <button
+                type="button"
+                data-testid="open-cosmetics-btn"
+                onClick={() => setShowLoadout(true)}
+                className="inline-flex items-center gap-2 px-5 py-3.5 rounded-lg border border-amber-500/35 bg-[#12151d]/92 hover:border-amber-400 text-amber-100 font-bold text-sm whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+              >
+                <SlidersHorizontal className="w-4 h-4 text-amber-400" />
+                Desk Store ({availablePoints.toLocaleString()} PTS)
+              </button>
+
+              <button
+                type="button"
+                data-testid="open-tutorial-btn"
+                onClick={() => setShowTutorial(true)}
+                className="inline-flex items-center gap-2 px-4 py-3.5 rounded-lg border border-white/15 bg-[#12151d]/85 hover:border-amber-400/60 text-amber-100/90 font-bold text-sm whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+              >
+                <HelpCircle className="w-4 h-4 text-sky-400" />
+                How to Play
+              </button>
+            </div>
+          </div>
+
+          {/* Flat bottom control hint */}
+          <div className="text-center">
+            <p className="text-xs font-medium tracking-[0.14em] uppercase text-amber-100/65">
+              Hold Space or Left-Click to Peek &amp; Copy · Release to Freeze · R Instant Restart · M Mute
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* DESK STORE & UNLOCKABLE 3D COSMETICS MODAL */}
+      {uiStatus === 'title' && showLoadout && (
+        <div className="fixed inset-0 flex items-center justify-center bg-[#090b10]/80 p-4 z-20">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Desk Store & Loadout"
+            data-testid="cosmetics-modal"
+            className="w-full max-w-2xl rounded-xl border border-amber-500/35 bg-[#12151d] p-6 shadow-2xl max-h-[88vh] overflow-y-auto"
+          >
+            <div className="flex items-center justify-between gap-4 pb-4 border-b border-white/10">
+              <div>
+                <h2 className="text-xl font-extrabold text-amber-100">
+                  Desk Store &amp; Loadout
+                </h2>
+                <p className="text-xs text-amber-200/70 tabular-nums mt-0.5">
+                  Spendable Balance:{' '}
+                  <strong className="text-emerald-300">
+                    {availablePoints.toLocaleString()} PTS
+                  </strong>{' '}
+                  · Career: {savedStats.totalPoints.toLocaleString()} PTS — clears &amp; close calls pay real points!
+                </p>
+              </div>
+              <button
+                type="button"
+                aria-label="Close Desk Store"
+                onClick={() => setShowLoadout(false)}
+                className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/15 text-amber-100/80 hover:border-amber-400 hover:text-amber-300 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-5 mt-5">
+              <div>
+                <h3 className="text-xs font-bold uppercase tracking-wider text-emerald-300/90 mb-2.5">
+                  Active Exam Tools (Consumables)
+                </h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {POWER_UP_ITEMS.map((pu) => {
+                    const qty = savedStats.inventory[pu.id] ?? 0;
+                    const maxed = qty >= pu.maxStack;
+                    const canBuy = !maxed && availablePoints >= pu.price;
+                    return (
+                      <button
+                        key={pu.id}
+                        type="button"
+                        disabled={!canBuy}
+                        data-testid={`buy-powerup-${pu.id}`}
+                        onClick={() => handleBuyPowerUp(pu.id)}
+                        className={`flex items-center justify-between gap-3 rounded-lg border p-3 text-left transition-colors ${
+                          maxed
+                            ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-100 cursor-default'
+                            : canBuy
+                            ? 'border-emerald-400/55 bg-emerald-500/10 text-emerald-100 hover:bg-emerald-500/20 cursor-pointer'
+                            : 'border-white/10 bg-[#0d1016] text-white/40 cursor-not-allowed'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold truncate">
+                            {pu.name}{' '}
+                            <span className="text-[10px] font-semibold text-amber-300">
+                              ({qty}/{pu.maxStack})
+                            </span>
+                          </div>
+                          <div className="text-[11px] opacity-75 truncate">
+                            {pu.description}
+                          </div>
+                        </div>
+                        {maxed ? (
+                          <span className="text-[10px] font-extrabold uppercase text-emerald-300 shrink-0">
+                            Max
+                          </span>
+                        ) : canBuy ? (
+                          <span className="rounded bg-emerald-500 px-2 py-1 text-[10px] font-extrabold uppercase tracking-wider text-[#07150f] shrink-0">
+                            {pu.price} PTS
+                          </span>
+                        ) : (
+                          <span className="text-[10px] font-bold text-white/40 shrink-0">
+                            {pu.price} PTS
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {[
+                {
+                  title: 'Pen Style',
+                  category: 'pen' as const,
+                  items: PEN_STYLES,
+                  equippedId: savedStats.equipped.penId,
+                },
+                {
+                  title: 'Notebook Cover',
+                  category: 'cover' as const,
+                  items: COVER_STYLES,
+                  equippedId: savedStats.equipped.coverId,
+                },
+                {
+                  title: 'Desk Companion',
+                  category: 'deskItem' as const,
+                  items: DESK_ITEMS,
+                  equippedId: savedStats.equipped.deskItemId,
+                },
+              ].map((group) => (
+                <div key={group.category}>
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-amber-300/85 mb-2.5">
+                    {group.title}
+                  </h3>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {group.items.map((item) => {
+                      const owned = isCosmeticOwned(
+                        item,
+                        savedStats.purchasedCosmeticIds
+                      );
+                      const affordable = canAffordCosmetic(
+                        item,
+                        availablePoints,
+                        savedStats.purchasedCosmeticIds
+                      );
+                      const equipped = owned && group.equippedId === item.id;
+                      return (
+                        <button
+                          key={item.id}
+                          type="button"
+                          disabled={!owned && !affordable}
+                          data-testid={`cosmetic-${item.id}`}
+                          onClick={() => {
+                            if (owned) {
+                              handleEquipCosmetic(group.category, item.id);
+                            } else if (affordable) {
+                              handleBuyCosmetic(item);
+                            }
+                          }}
+                          className={`flex items-center justify-between gap-3 rounded-lg border p-3 text-left transition-colors ${
+                            equipped
+                              ? 'border-amber-400 bg-amber-500/15 text-amber-100 cursor-pointer'
+                              : owned
+                              ? 'border-white/15 bg-[#171b26] text-amber-100/90 hover:border-amber-400/50 cursor-pointer'
+                              : affordable
+                              ? 'border-emerald-400/55 bg-emerald-500/10 text-emerald-100 hover:bg-emerald-500/20 cursor-pointer'
+                              : 'border-white/10 bg-[#0d1016] text-white/40 cursor-not-allowed'
+                          }`}
+                        >
+                          <div className="flex items-center gap-3 min-w-0">
+                            <span
+                              className="h-5 w-5 rounded shrink-0 border border-white/20"
+                              style={{ backgroundColor: item.swatchCss }}
+                            />
+                            <div className="min-w-0">
+                              <div className="text-xs font-bold truncate">
+                                {item.name}
+                              </div>
+                              <div className="text-[11px] opacity-75 truncate">
+                                {owned
+                                  ? item.description
+                                  : `Price: ${item.unlockPoints.toLocaleString()} PTS`}
+                              </div>
+                            </div>
+                          </div>
+                          {equipped ? (
+                            <Check className="w-4 h-4 text-amber-400 shrink-0" />
+                          ) : owned ? (
+                            <span className="text-[10px] font-bold uppercase tracking-wider text-amber-300/80 shrink-0">
+                              Equip
+                            </span>
+                          ) : affordable ? (
+                            <span className="rounded bg-emerald-500 px-2 py-1 text-[10px] font-extrabold uppercase tracking-wider text-[#07150f] shrink-0">
+                              Buy
+                            </span>
+                          ) : (
+                            <Lock className="w-3.5 h-3.5 shrink-0" />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* QUICK TUTORIAL & CONTROLS GUIDE MODAL */}
+      {showTutorial && (
+        <div className="fixed inset-0 flex items-center justify-center bg-[#090b10]/85 p-4 z-30">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="How to Play"
+            data-testid="tutorial-modal"
+            className="w-full max-w-xl rounded-xl border border-amber-500/45 bg-[#12151d] p-5 sm:p-6 shadow-2xl max-h-[90dvh] overflow-y-auto"
+          >
+            <div className="flex items-center justify-between gap-3 pb-3 border-b border-white/10">
+              <div>
+                <div className="text-[10px] font-bold uppercase tracking-[0.2em] text-amber-400">
+                  Quick Exam Guide
+                </div>
+                <h2 className="text-lg sm:text-xl font-extrabold text-amber-100">
+                  Kivabe Khelba — Rules &amp; Controls
+                </h2>
+              </div>
+              <button
+                type="button"
+                data-utility-btn="true"
+                aria-label="Close Tutorial"
+                onClick={closeTutorialAndPlay}
+                className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/15 text-amber-100/80 hover:border-amber-400 hover:text-amber-300 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-4 text-left">
+              <div className="rounded-lg border border-emerald-500/30 bg-[#0d1613] p-3.5">
+                <div className="text-xs font-extrabold uppercase tracking-wider text-emerald-300 mb-1">
+                  1. Hold to Copy · Release to Freeze
+                </div>
+                <p className="text-xs text-amber-100/80 leading-relaxed">
+                  <strong>Space / Left-Click / Touch Screen</strong> চেপে ধরে রাখলে Jubayer-এর খাতা দেখে কপি হবে। ছাড়লেই চুপচাপ বসে থাকবে।
+                </p>
+              </div>
+
+              <div className="rounded-lg border border-amber-500/30 bg-[#18140c] p-3.5">
+                <div className="text-xs font-extrabold uppercase tracking-wider text-amber-300 mb-1">
+                  2. Sir-er Signal &amp; Fake-Outs
+                </div>
+                <p className="text-xs text-amber-100/80 leading-relaxed">
+                  <strong>Zzz Sleep</strong> = ১.২৫x ফাস্ট কপি! <strong>Yellow (!)</strong> দেখলে সাথে সাথে হাত ছাড়ো। Sir মাঝে মাঝে <strong>Fake-out</strong> করে ঘুরবে!
+                </p>
+              </div>
+
+              <div className="rounded-lg border border-sky-500/30 bg-[#0d141d] p-3.5">
+                <div className="text-xs font-extrabold uppercase tracking-wider text-sky-300 mb-1">
+                  3. Noise Meter &amp; Micro-Slip
+                </div>
+                <p className="text-xs text-amber-100/80 leading-relaxed">
+                  টানা লিখলে <strong>Noise 75%+ (Red)</strong> হলে Sir শব্দ শুনে ধরে ফেলবে। আর কলম নামাতে <strong>0.12s</strong> লাগে—আগেই ছাড়ো!
+                </p>
+              </div>
+
+              <div className="rounded-lg border border-red-500/30 bg-[#1a0d11] p-3.5">
+                <div className="text-xs font-extrabold uppercase tracking-wider text-red-300 mb-1">
+                  4. Close Calls &amp; 6-Subject Escape
+                </div>
+                <p className="text-xs text-amber-100/80 leading-relaxed">
+                  Sir ঘোরার ঠিক আগে ছাড়লে <strong>+4% &amp; +250 PTS</strong> বোনাস! ৬ নম্বর সাবজেক্ট <strong>Higher Math</strong>-এ 99% ট্র্যাপ সামলে দরজা দিয়ে পালাও!
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-5 flex items-center justify-between gap-3">
+              <span className="hidden sm:inline text-[11px] text-amber-200/60">
+                Shortcuts: Space (Write) · P (Pause) · R (Restart) · M (Mute)
+              </span>
+              <button
+                type="button"
+                data-utility-btn="true"
+                data-testid="tutorial-start-btn"
+                onClick={closeTutorialAndPlay}
+                className="w-full sm:w-auto px-6 py-3 rounded-lg bg-amber-500 hover:bg-amber-400 text-[#0b0d12] font-extrabold text-sm uppercase tracking-wider cursor-pointer transition-colors"
+              >
+                {uiStatus === 'paused' ? 'Got It — Start Exam! (Space)' : 'Got It!'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* PAUSE MODAL */}
+      {uiStatus === 'paused' && !showTutorial && (
+        <div className="fixed inset-0 flex items-center justify-center bg-[#090b10]/75 p-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Game Paused"
+            className="w-full max-w-sm rounded-xl border border-amber-500/35 bg-[#12151d] p-6 shadow-2xl text-center"
+          >
+            <h2 className="text-2xl font-extrabold tracking-tight text-amber-100 mb-1">
+              Class Paused
+            </h2>
+            <p className="text-xs tracking-wider text-amber-400/80 mb-6">
+              Paper #{activePaperNumber} · {currentPaperCfg.stageName}
+            </p>
+            <div className="flex flex-col gap-2.5">
+              <button
+                type="button"
+                onClick={togglePause}
+                className="w-full py-3 rounded-lg bg-amber-500 hover:bg-amber-400 text-[#0b0d12] font-bold uppercase tracking-wider text-sm cursor-pointer"
+              >
+                Resume (P)
+              </button>
+              <button
+                type="button"
+                onClick={startOrRestartGame}
+                className="w-full py-2.5 rounded-lg border border-amber-500/30 bg-[#1a1e29] hover:border-amber-400 text-amber-100 font-semibold uppercase tracking-wider text-xs cursor-pointer"
+              >
+                Restart Shift (R)
+              </button>
+              <button
+                type="button"
+                onClick={returnToTitle}
+                className="w-full py-2.5 rounded-lg border border-white/10 bg-transparent hover:bg-white/5 text-amber-100/75 font-semibold uppercase tracking-wider text-xs cursor-pointer"
+              >
+                Back to Title
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* GAME OVER / TIMEOUT / VICTORY MODAL */}
+      {isGameOver && (
+        <div className="fixed inset-0 flex items-center justify-center bg-[#090b10]/70 p-4">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={
+              uiStatus === 'won' && snapshot.isHigherMath
+                ? 'Exam Hall Escaped'
+                : uiStatus === 'won'
+                ? 'Subject Cleared'
+                : uiStatus === 'timeout'
+                ? 'Time Up'
+                : 'Caught by Sir'
+            }
+            data-testid="gameover-modal"
+            className={`w-full max-w-md rounded-xl border p-6 shadow-2xl text-center ${
+              uiStatus === 'won'
+                ? 'border-emerald-400/50 bg-[#111917]'
+                : uiStatus === 'timeout'
+                ? 'border-orange-500/55 bg-[#1a1410]'
+                : 'border-red-500/55 bg-[#191114]'
+            }`}
+          >
+            <div
+              className={`text-xs font-bold uppercase tracking-[0.2em] mb-2 ${
+                uiStatus === 'won'
+                  ? 'text-emerald-400'
+                  : uiStatus === 'timeout'
+                  ? 'text-orange-400'
+                  : 'text-red-400'
+              }`}
+            >
+              {uiStatus === 'won' && snapshot.isHigherMath
+                ? `6/${TOTAL_SUBJECTS} Higher Math Conquered · Escaped!`
+                : uiStatus === 'won'
+                ? `${snapshot.stageName} Complete · Streak ${snapshot.streak}`
+                : uiStatus === 'timeout'
+                ? `${snapshot.stageName} · Time Shesh!`
+                : `${snapshot.stageName} · Dhora Khaiso!`}
+            </div>
+
+            <h2 className="text-2xl sm:text-3xl font-black tracking-tight text-amber-50 mb-2">
+              {uiStatus === 'won' && snapshot.isHigherMath
+                ? 'Escaped the Exam Hall!'
+                : uiStatus === 'won'
+                ? `${snapshot.subjectName} Submitted!`
+                : snapshot.caughtMessage || 'Ki likhteso dekhi? Khata dao!'}
+            </h2>
+
+            {uiStatus === 'won' && (
+              <div className="mb-3 text-lg tracking-widest text-amber-400" aria-label="Subject Star Rating">
+                {'★'.repeat(
+                  computeSubjectStars(
+                    snapshot.timeRemaining,
+                    getPaperStageConfig(snapshot.paperNumber).timeLimit,
+                    snapshot.closeCalls
+                  )
+                )}
+                <span className="text-white/20">
+                  {'★'.repeat(
+                    3 -
+                      computeSubjectStars(
+                        snapshot.timeRemaining,
+                        getPaperStageConfig(snapshot.paperNumber).timeLimit,
+                        snapshot.closeCalls
+                      )
+                  )}
+                </span>
+              </div>
+            )}
+
+            {uiStatus === 'won' && snapshot.isHigherMath && (
+              <p className="text-xs text-emerald-200/85 mb-4">
+                Survived the 99% Higher Math trap and bolted straight out the hallway door while Sir stared in shock!
+              </p>
+            )}
+
+            {uiStatus === 'caught' && snapshot.caughtReason === 'micro_slip' && (
+              <p className="text-xs text-red-300/85 mb-4">
+                Pen drop micro-slip caught you on the final millisecond!
+              </p>
+            )}
+
+            {uiStatus === 'caught' && snapshot.caughtReason === 'noise' && (
+              <p className="text-xs text-red-300/85 mb-4">
+                Your Noise / Suspicion meter was too high when Sir checked the class!
+              </p>
+            )}
+
+            {uiStatus === 'timeout' && (
+              <p className="text-xs text-orange-300/85 mb-4">
+                Beat the clock before the bell rings to reach the next subject!
+              </p>
+            )}
+
+            {newlyUnlocked.length > 0 && (
+              <div className="mb-4 rounded-lg border border-amber-400/45 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+                Unlocked in Desk Loadout:{' '}
+                <strong>{newlyUnlocked.map((i) => i.name).join(', ')}</strong>
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 my-4 sm:my-5">
+              <div className="rounded-lg border border-white/10 bg-[#0c0e13] py-3 px-1.5">
+                <div className="text-[10px] uppercase tracking-[0.13em] text-amber-200/60">
+                  {uiStatus === 'won' && snapshot.isHigherMath
+                    ? 'Subjects'
+                    : uiStatus === 'won'
+                    ? 'Streak'
+                    : 'Progress'}
+                </div>
+                <div className="text-lg font-extrabold text-amber-300 tabular-nums mt-0.5">
+                  {uiStatus === 'won' && snapshot.isHigherMath
+                    ? `${TOTAL_SUBJECTS}/${TOTAL_SUBJECTS}`
+                    : uiStatus === 'won'
+                    ? snapshot.streak
+                    : `${Math.floor(snapshot.progress)}%`}
+                </div>
+              </div>
+              <div className="rounded-lg border border-white/10 bg-[#0c0e13] py-3 px-1.5">
+                <div className="text-[10px] uppercase tracking-[0.13em] text-amber-200/60">
+                  Run Score
+                </div>
+                <div className="text-lg font-extrabold text-emerald-300 tabular-nums mt-0.5">
+                  {uiStatus === 'won' ? snapshot.runScore : snapshot.score}
+                </div>
+              </div>
+              <div className="rounded-lg border border-white/10 bg-[#0c0e13] py-3 px-1.5">
+                <div className="text-[10px] uppercase tracking-[0.13em] text-amber-200/60">
+                  Close Calls
+                </div>
+                <div className="text-lg font-extrabold text-amber-400 tabular-nums mt-0.5">
+                  {snapshot.closeCalls}
+                </div>
+              </div>
+              <div className="rounded-lg border border-white/10 bg-[#0c0e13] py-3 px-1.5">
+                <div className="text-[10px] uppercase tracking-[0.13em] text-amber-200/60">
+                  {uiStatus === 'won' && snapshot.isHigherMath
+                    ? 'Clear Time'
+                    : uiStatus === 'won'
+                    ? 'Time Left'
+                    : 'Best Fail'}
+                </div>
+                <div className="text-lg font-extrabold text-amber-100 tabular-nums mt-0.5">
+                  {uiStatus === 'won' && snapshot.isHigherMath
+                    ? `${snapshot.totalRunTime.toFixed(1)}s`
+                    : uiStatus === 'won'
+                    ? `${snapshot.timeRemaining.toFixed(1)}s`
+                    : `${savedStats.highestFailedProgress}%`}
+                </div>
+              </div>
+            </div>
+
+            {runHistory.length > 0 &&
+              (uiStatus === 'caught' ||
+                uiStatus === 'timeout' ||
+                (uiStatus === 'won' && snapshot.isHigherMath)) && (
+                <div
+                  data-testid="exam-marksheet"
+                  className="mb-4 rounded-lg border border-amber-500/30 bg-[#0c0e13] p-3 text-left"
+                >
+                  <div className="flex items-center justify-between gap-2 mb-2">
+                    <span className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-amber-400">
+                      Board Exam Marksheet · {sanitizeStudentName(playerName) || 'STUDENT'}
+                    </span>
+                    <button
+                      type="button"
+                      data-testid="copy-marksheet-btn"
+                      onClick={() => {
+                        const text = formatMarksheetText(
+                          playerName,
+                          runHistory,
+                          uiStatus === 'won' ? snapshot.runScore : snapshot.score
+                        );
+                        navigator.clipboard?.writeText(text).catch(() => {});
+                        setMarksheetCopied(true);
+                      }}
+                      className="inline-flex items-center gap-1 rounded border border-amber-400/40 bg-amber-500/10 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider text-amber-200 hover:bg-amber-500/20 cursor-pointer"
+                    >
+                      <Copy className="w-3 h-3" />
+                      {marksheetCopied ? 'Copied!' : 'Copy'}
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-1.5 text-[11px] tabular-nums">
+                    {runHistory.map((entry, idx) => (
+                      <div
+                        key={`${entry.subjectNumber}-${idx}`}
+                        className="flex items-center justify-between rounded bg-[#141822] px-2 py-1"
+                      >
+                        <span className="truncate text-amber-100/85">
+                          {entry.subjectNumber}. {entry.subjectName}
+                        </span>
+                        <span
+                          className={`font-extrabold shrink-0 ml-1.5 ${
+                            entry.status === 'passed'
+                              ? 'text-emerald-400'
+                              : 'text-red-400'
+                          }`}
+                        >
+                          {entry.status === 'passed'
+                            ? 'A+'
+                            : `F (${Math.floor(entry.progress)}%)`}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+            <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
+              {uiStatus === 'won' && snapshot.isHigherMath ? (
+                <button
+                  type="button"
+                  data-start="true"
+                  data-testid="play-again-btn"
+                  onClick={() => startStageRun(0, false)}
+                  className="flex-1 py-3.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-[#09120e] font-extrabold text-sm uppercase tracking-wider whitespace-nowrap cursor-pointer transition-colors"
+                >
+                  Play Again
+                </button>
+              ) : uiStatus === 'won' ? (
+                <button
+                  type="button"
+                  data-start="true"
+                  onClick={advanceToNextPaper}
+                  className="flex-1 py-3.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-[#09120e] font-extrabold text-sm uppercase tracking-wider whitespace-nowrap cursor-pointer transition-colors"
+                >
+                  Next: {getPaperStageConfig(snapshot.paperNumber + 1).subjectName} ({snapshot.paperNumber + 1}/{TOTAL_SUBJECTS}) →
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  data-start="true"
+                  onClick={startOrRestartGame}
+                  className="flex-1 py-3.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-[#0b0d12] font-extrabold text-sm uppercase tracking-wider whitespace-nowrap cursor-pointer transition-colors"
+                >
+                  Try Again (R)
+                </button>
+              )}
+              {uiStatus === 'won' && !snapshot.isHigherMath && (
+                <button
+                  type="button"
+                  onClick={startOrRestartGame}
+                  className="px-4 py-3.5 rounded-lg border border-white/15 bg-transparent hover:bg-white/5 text-amber-100/80 font-semibold text-xs uppercase tracking-wider whitespace-nowrap cursor-pointer"
+                >
+                  Restart (R)
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={returnToTitle}
+                className="px-4 py-3.5 rounded-lg border border-white/15 bg-transparent hover:bg-white/5 text-amber-100/80 font-semibold text-xs uppercase tracking-wider whitespace-nowrap cursor-pointer"
+              >
+                Title
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
