@@ -939,11 +939,11 @@ export default function App() {
           />
 
           {/* Top Bar (responsive: compact 2-row on phones, 3-col on desktop) */}
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-start justify-between gap-2 sm:gap-4">
+          <div className="game-topbar flex flex-col sm:flex-row items-stretch sm:items-start justify-between gap-2 sm:gap-4">
             {/* Mobile Row 1: Stats + Utility Buttons side-by-side */}
-            <div className="flex items-center justify-between gap-2 sm:contents">
+            <div className="game-toprow flex items-center justify-between gap-2 sm:contents">
               {/* Top-Left: Subject, Streak, Score, Fails */}
-              <div className="flex items-center gap-2 sm:gap-3 rounded-lg border border-amber-500/25 bg-[#12151d]/90 px-2.5 py-1.5 sm:px-3.5 sm:py-2 shadow-lg">
+              <div className="game-stats flex items-center gap-2 sm:gap-3 rounded-lg border border-amber-500/25 bg-[#12151d]/90 px-2.5 py-1.5 sm:px-3.5 sm:py-2 shadow-lg">
                 <div>
                   <div className="text-[9px] sm:text-[10px] font-semibold tracking-wider text-amber-400/75">
                     Subj
@@ -998,7 +998,7 @@ export default function App() {
               </div>
 
               {/* Top-Right: Utility Icon Controls */}
-              <div className="pointer-events-auto flex max-w-[132px] flex-wrap items-center justify-end gap-1 sm:order-3 sm:max-w-none sm:flex-nowrap sm:gap-2">
+              <div className="game-utility pointer-events-auto flex max-w-[132px] flex-wrap items-center justify-end gap-1 sm:order-3 sm:max-w-none sm:flex-nowrap sm:gap-2">
                 <button
                   type="button"
                   data-utility-btn="true"
@@ -1084,7 +1084,7 @@ export default function App() {
 
             {/* Top-Center: Assignment Progress + Noise/Suspicion Meters */}
             <div className="w-full sm:flex-1 sm:max-w-2xl sm:mx-auto sm:order-2">
-              <div className="rounded-lg border border-amber-500/30 bg-[#12151d]/92 px-3 py-2 sm:px-4 sm:py-2.5 shadow-xl">
+              <div className="game-progress rounded-lg border border-amber-500/30 bg-[#12151d]/92 px-3 py-2 sm:px-4 sm:py-2.5 shadow-xl">
                 <div className="flex items-center justify-between gap-2 sm:gap-4 mb-1.5 sm:mb-2">
                   <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
                     <span className="text-[11px] sm:text-xs font-semibold tracking-wide text-amber-200/90 truncate">

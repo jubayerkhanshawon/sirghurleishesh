@@ -1305,7 +1305,8 @@ export function ClassroomCanvas({
 
       // Camera Choreography (Intro Walk-In, Title Pan, Escape Sprint, Caught Zoom, Gameplay Desk)
       let extraRoll = 0;
-      const baseFov = camera.aspect < 0.85 ? 72 : 64;
+      const isPortraitView = camera.aspect < 0.85;
+      const baseFov = isPortraitView ? 78 : 64;
       let targetFov = baseFov;
 
       if (sim.status === 'intro') {
@@ -1410,8 +1411,10 @@ export function ClassroomCanvas({
         // Seated desk perspective: direct player gaze cleanly toward Jubayer's open notebook while writing is held
         const targetPeek = sim.status === 'playing' && sim.isHoldingWrite ? 1 : 0;
         peekBlend = THREE.MathUtils.damp(peekBlend, targetPeek, 12, dt);
+        // On portrait screens, keep the teacher in frame while still bringing the notebook into view.
+        const cameraPeekBlend = peekBlend * (isPortraitView ? 0.34 : 1);
 
-        const writeDip = peekBlend * 0.06;
+        const writeDip = cameraPeekBlend * 0.06;
         const writeShakeX = sim.isHoldingWrite
           ? Math.sin(t * 38) * 0.005
           : Math.sin(t * 1.1) * 0.004;
@@ -1420,12 +1423,12 @@ export function ClassroomCanvas({
           : Math.cos(t * 0.9) * 0.004;
 
         _camTargetPos.set(
-          -0.24 * peekBlend + writeShakeX,
+          -0.24 * cameraPeekBlend + writeShakeX,
           1.44 - writeDip + writeShakeY,
-          2.24 - 0.14 * peekBlend
+          2.24 - 0.14 * cameraPeekBlend
         );
         _camTargetLook.set(0.12 + writeShakeX * 0.4, 1.05, -3.1);
-        _camTargetLook.lerp(sceneRefs.jubayerNotebookTarget, peekBlend);
+        _camTargetLook.lerp(sceneRefs.jubayerNotebookTarget, cameraPeekBlend);
         camera.position.x = THREE.MathUtils.damp(camera.position.x, _camTargetPos.x, 14, dt);
         camera.position.y = THREE.MathUtils.damp(camera.position.y, _camTargetPos.y, 14, dt);
         camera.position.z = THREE.MathUtils.damp(camera.position.z, _camTargetPos.z, 14, dt);
@@ -1440,8 +1443,9 @@ export function ClassroomCanvas({
       }
 
       camera.lookAt(_currentLook);
-      if (sim.status === 'playing' && peekBlend > 0.005) {
-        camera.rotation.z += peekBlend * 0.042;
+      const cameraPeekBlend = peekBlend * (camera.aspect < 0.85 ? 0.34 : 1);
+      if (sim.status === 'playing' && cameraPeekBlend > 0.005) {
+        camera.rotation.z += cameraPeekBlend * 0.042;
       }
       if (extraRoll !== 0) {
         camera.rotation.z += extraRoll;

@@ -52,6 +52,46 @@ textarea {
 }
 
 @media (orientation: portrait) and (any-pointer: coarse) {
+  .game-hud {
+    padding-top: max(0.35rem, env(safe-area-inset-top));
+    padding-right: max(0.45rem, env(safe-area-inset-right));
+    padding-bottom: max(0.35rem, env(safe-area-inset-bottom));
+    padding-left: max(0.45rem, env(safe-area-inset-left));
+  }
+
+  .game-topbar,
+  .game-toprow {
+    gap: 0.35rem;
+  }
+
+  .game-stats {
+    gap: 0.4rem;
+    padding: 0.3rem 0.45rem;
+  }
+
+  .game-stats [data-testid] {
+    font-size: 0.78rem;
+  }
+
+  .game-utility {
+    max-width: 6.9rem;
+    gap: 0.2rem;
+  }
+
+  .game-utility button {
+    width: 2rem;
+    height: 2rem;
+  }
+
+  .game-utility svg {
+    width: 0.875rem;
+    height: 0.875rem;
+  }
+
+  .game-progress {
+    padding: 0.4rem 0.55rem;
+  }
+
   .portrait-result {
     max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 1rem);
     padding: 0.75rem;
