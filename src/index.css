@@ -23,3 +23,93 @@ textarea {
   -webkit-user-select: text;
   user-select: text;
 }
+
+.game-hud {
+  padding-top: max(0.625rem, env(safe-area-inset-top));
+  padding-right: max(0.625rem, env(safe-area-inset-right));
+  padding-bottom: max(0.625rem, env(safe-area-inset-bottom));
+  padding-left: max(0.625rem, env(safe-area-inset-left));
+}
+
+.touch-hold-control {
+  display: none;
+}
+
+@media (min-width: 640px) {
+  .game-hud {
+    padding: 1.5rem;
+  }
+}
+
+@media (any-pointer: coarse) {
+  .touch-hold-control {
+    display: block;
+  }
+
+  .desktop-control-hint {
+    display: none;
+  }
+}
+
+@media (orientation: portrait) and (any-pointer: coarse) {
+  .portrait-result {
+    max-height: calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 1rem);
+    padding: 0.75rem;
+  }
+
+  .portrait-result .result-status {
+    margin-bottom: 0.35rem;
+    font-size: 0.58rem;
+    letter-spacing: 0.1em;
+    line-height: 1.25;
+  }
+
+  .portrait-result .result-title {
+    margin-bottom: 0.4rem;
+    font-size: clamp(1.2rem, 5vw, 1.65rem);
+    line-height: 1.1;
+  }
+
+  .portrait-result .result-description {
+    display: none;
+  }
+
+  .portrait-result .result-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.4rem;
+    margin: 0.6rem 0;
+  }
+
+  .portrait-result .result-stat-card {
+    padding: 0.45rem 0.35rem;
+  }
+
+  .portrait-result .result-stat-label {
+    font-size: 0.58rem;
+    letter-spacing: 0.06em;
+    line-height: 1.15;
+  }
+
+  .portrait-result .result-stat-value {
+    margin-top: 0.15rem;
+    font-size: 1rem;
+    line-height: 1.15;
+  }
+
+  .portrait-result .exam-marksheet {
+    max-height: 5rem;
+    margin-bottom: 0.5rem;
+    overflow: auto;
+  }
+
+  .portrait-result .result-actions {
+    gap: 0.45rem;
+  }
+
+  .portrait-result .result-actions button {
+    min-height: 2.75rem;
+    padding-block: 0.6rem;
+    font-size: 0.68rem;
+    line-height: 1.15;
+  }
+}

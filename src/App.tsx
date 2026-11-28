@@ -806,9 +806,9 @@ export default function App() {
 
       {/* INTRO: EXAM HALL ENTRY & SIT-DOWN OVERLAY */}
       {uiStatus === 'intro' && (
-        <div className="pointer-events-none fixed inset-0 flex flex-col justify-between p-5 sm:p-8">
-          <div className="flex items-start justify-between gap-4">
-            <div className="rounded-lg border border-amber-500/35 bg-[#12151d]/90 px-4 py-2 shadow-lg">
+        <div className="pointer-events-none fixed inset-0 flex flex-col justify-between gap-2 p-3 sm:p-8">
+          <div className="flex items-start justify-between gap-2 sm:gap-4">
+            <div className="min-w-0 rounded-lg border border-amber-500/35 bg-[#12151d]/90 px-3 py-2 shadow-lg sm:px-4">
               <div className="text-[10px] font-bold uppercase tracking-[0.18em] text-amber-400/80">
                 {introLanguage === 'bn' ? 'পরীক্ষার হলে প্রবেশ' : 'Exam Hall Entry'}
               </div>
@@ -824,7 +824,7 @@ export default function App() {
               data-utility-btn="true"
               data-testid="skip-intro-btn"
               onClick={skipIntro}
-              className="pointer-events-auto px-3.5 py-2.5 sm:px-4 sm:py-2 rounded-lg border border-amber-400/55 bg-[#12151d]/92 hover:bg-amber-500 hover:text-[#0b0d12] text-xs font-extrabold uppercase tracking-wider text-amber-200 shadow-lg transition-colors whitespace-nowrap cursor-pointer"
+              className="pointer-events-auto max-w-[45%] px-2.5 py-2.5 text-center sm:max-w-none sm:px-4 sm:py-2 rounded-lg border border-amber-400/55 bg-[#12151d]/92 hover:bg-amber-500 hover:text-[#0b0d12] text-[10px] sm:text-xs font-extrabold uppercase tracking-wider text-amber-200 shadow-lg transition-colors whitespace-normal cursor-pointer"
             >
               {introLanguage === 'bn' ? 'ইন্ট্রো এড়িয়ে যান' : 'Skip Intro'}
               <span className="hidden sm:inline"> (Space)</span>
@@ -834,7 +834,7 @@ export default function App() {
           <div className="flex justify-center pb-4">
             <div
               data-testid="intro-caption-box"
-              className="max-w-xl rounded-xl border border-amber-500/45 bg-[#0d1017]/92 px-5 py-3.5 text-center shadow-2xl"
+              className="w-full max-w-xl rounded-xl border border-amber-500/45 bg-[#0d1017]/92 px-3 py-3 sm:px-5 sm:py-3.5 text-center shadow-2xl"
             >
               <div className="text-[10px] font-extrabold uppercase tracking-[0.2em] text-amber-400 mb-1">
                 <span
@@ -926,7 +926,7 @@ export default function App() {
 
       {/* PLAYING / PAUSED HUD OVERLAY */}
       {(uiStatus === 'playing' || uiStatus === 'paused') && (
-        <div className="pointer-events-none fixed inset-0 flex flex-col justify-between p-2.5 sm:p-6">
+        <div className="game-hud pointer-events-none fixed inset-0 flex flex-col justify-between">
           {/* Dynamic Sweat Border Droplet Overlay */}
           <canvas
             ref={(el) => {
@@ -1427,7 +1427,7 @@ export default function App() {
                 )}
               </div>
             )}
-            <div className="sm:hidden w-full max-w-xs px-2">
+            <div className="touch-hold-control w-full max-w-xs px-2">
               <button
                 type="button"
                 ref={(el) => {
@@ -1442,7 +1442,7 @@ export default function App() {
                 PRESS &amp; HOLD TO PEEK + COPY · RELEASE TO STOP
               </button>
             </div>
-            <p className="hidden sm:block rounded px-3 py-0.5 bg-[#0b0d12]/70 text-xs font-medium tracking-[0.12em] uppercase text-amber-100/80">
+            <p className="desktop-control-hint hidden sm:block rounded px-3 py-0.5 bg-[#0b0d12]/70 text-xs font-medium tracking-[0.12em] uppercase text-amber-100/80">
               Hold Space or Left-Click to Peek &amp; Copy · Release to Freeze · R Instant Restart
             </p>
           </div>
@@ -2116,7 +2116,7 @@ export default function App() {
                 : 'Caught by Sir'
             }
             data-testid="gameover-modal"
-            className={`my-auto min-w-0 max-h-[90dvh] w-full max-w-md overflow-x-hidden overflow-y-auto rounded-xl border p-4 sm:p-6 shadow-2xl text-center ${
+            className={`portrait-result my-auto min-w-0 max-h-[90dvh] w-full max-w-md overflow-x-hidden overflow-y-auto rounded-xl border p-4 sm:p-6 shadow-2xl text-center ${
               uiStatus === 'won'
                 ? 'border-emerald-400/50 bg-[#111917]'
                 : uiStatus === 'timeout'
@@ -2125,7 +2125,7 @@ export default function App() {
             }`}
           >
             <div
-              className={`text-xs font-bold uppercase tracking-[0.2em] mb-2 ${
+              className={`result-status text-xs font-bold uppercase tracking-[0.2em] mb-2 ${
                 uiStatus === 'won'
                   ? 'text-emerald-400'
                   : uiStatus === 'timeout'
@@ -2142,7 +2142,7 @@ export default function App() {
                 : `${snapshot.stageName} · Dhora Khaiso!`}
             </div>
 
-            <h2 className="break-words text-2xl sm:text-3xl font-black tracking-tight text-amber-50 mb-2">
+            <h2 className="result-title break-words text-2xl sm:text-3xl font-black tracking-tight text-amber-50 mb-2">
               {uiStatus === 'won' && snapshot.isHigherMath
                 ? 'Escaped the Exam Hall!'
                 : uiStatus === 'won'
@@ -2173,25 +2173,25 @@ export default function App() {
             )}
 
             {uiStatus === 'won' && snapshot.isHigherMath && (
-              <p className="text-xs text-emerald-200/85 mb-4">
+              <p className="result-description text-xs text-emerald-200/85 mb-4">
                 Survived the 99% Higher Math trap and bolted straight out the hallway door while Sir stared in shock!
               </p>
             )}
 
             {uiStatus === 'caught' && snapshot.caughtReason === 'micro_slip' && (
-              <p className="text-xs text-red-300/85 mb-4">
+              <p className="result-description text-xs text-red-300/85 mb-4">
                 Pen drop micro-slip caught you on the final millisecond!
               </p>
             )}
 
             {uiStatus === 'caught' && snapshot.caughtReason === 'noise' && (
-              <p className="text-xs text-red-300/85 mb-4">
+              <p className="result-description text-xs text-red-300/85 mb-4">
                 Your Noise / Suspicion meter was too high when Sir checked the class!
               </p>
             )}
 
             {uiStatus === 'timeout' && (
-              <p className="text-xs text-orange-300/85 mb-4">
+              <p className="result-description text-xs text-orange-300/85 mb-4">
                 Beat the clock before the bell rings to reach the next subject!
               </p>
             )}
@@ -2203,16 +2203,16 @@ export default function App() {
               </div>
             )}
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 my-4 sm:my-5">
-              <div className="rounded-lg border border-white/10 bg-[#0c0e13] py-3 px-1.5">
-                <div className="text-[10px] uppercase tracking-[0.13em] text-amber-200/60">
+            <div className="result-stats grid grid-cols-2 sm:grid-cols-4 gap-2 my-4 sm:my-5">
+              <div className="result-stat-card rounded-lg border border-white/10 bg-[#0c0e13] py-3 px-1.5">
+                <div className="result-stat-label text-[10px] uppercase tracking-[0.13em] text-amber-200/60">
                   {uiStatus === 'won' && snapshot.isHigherMath
                     ? 'Subjects'
                     : uiStatus === 'won'
                     ? 'Streak'
                     : 'Progress'}
                 </div>
-                <div className="text-lg font-extrabold text-amber-300 tabular-nums mt-0.5">
+                <div className="result-stat-value text-lg font-extrabold text-amber-300 tabular-nums mt-0.5">
                   {uiStatus === 'won' && snapshot.isHigherMath
                     ? `${TOTAL_SUBJECTS}/${TOTAL_SUBJECTS}`
                     : uiStatus === 'won'
@@ -2220,31 +2220,31 @@ export default function App() {
                     : `${Math.floor(snapshot.progress)}%`}
                 </div>
               </div>
-              <div className="rounded-lg border border-white/10 bg-[#0c0e13] py-3 px-1.5">
-                <div className="text-[10px] uppercase tracking-[0.13em] text-amber-200/60">
+              <div className="result-stat-card rounded-lg border border-white/10 bg-[#0c0e13] py-3 px-1.5">
+                <div className="result-stat-label text-[10px] uppercase tracking-[0.13em] text-amber-200/60">
                   Run Score
                 </div>
-                <div className="text-lg font-extrabold text-emerald-300 tabular-nums mt-0.5">
+                <div className="result-stat-value text-lg font-extrabold text-emerald-300 tabular-nums mt-0.5">
                   {uiStatus === 'won' ? snapshot.runScore : snapshot.score}
                 </div>
               </div>
-              <div className="rounded-lg border border-white/10 bg-[#0c0e13] py-3 px-1.5">
-                <div className="text-[10px] uppercase tracking-[0.13em] text-amber-200/60">
+              <div className="result-stat-card rounded-lg border border-white/10 bg-[#0c0e13] py-3 px-1.5">
+                <div className="result-stat-label text-[10px] uppercase tracking-[0.13em] text-amber-200/60">
                   Close Calls
                 </div>
-                <div className="text-lg font-extrabold text-amber-400 tabular-nums mt-0.5">
+                <div className="result-stat-value text-lg font-extrabold text-amber-400 tabular-nums mt-0.5">
                   {snapshot.closeCalls}
                 </div>
               </div>
-              <div className="rounded-lg border border-white/10 bg-[#0c0e13] py-3 px-1.5">
-                <div className="text-[10px] uppercase tracking-[0.13em] text-amber-200/60">
+              <div className="result-stat-card rounded-lg border border-white/10 bg-[#0c0e13] py-3 px-1.5">
+                <div className="result-stat-label text-[10px] uppercase tracking-[0.13em] text-amber-200/60">
                   {uiStatus === 'won' && snapshot.isHigherMath
                     ? 'Clear Time'
                     : uiStatus === 'won'
                     ? 'Time Left'
                     : 'Best Fail'}
                 </div>
-                <div className="text-lg font-extrabold text-amber-100 tabular-nums mt-0.5">
+                <div className="result-stat-value text-lg font-extrabold text-amber-100 tabular-nums mt-0.5">
                   {uiStatus === 'won' && snapshot.isHigherMath
                     ? `${snapshot.totalRunTime.toFixed(1)}s`
                     : uiStatus === 'won'
@@ -2260,7 +2260,7 @@ export default function App() {
                 (uiStatus === 'won' && snapshot.isHigherMath)) && (
                 <div
                   data-testid="exam-marksheet"
-                  className="mb-4 rounded-lg border border-amber-500/30 bg-[#0c0e13] p-3 text-left"
+                  className="exam-marksheet mb-3 sm:mb-4 max-h-24 overflow-y-auto rounded-lg border border-amber-500/30 bg-[#0c0e13] p-2.5 sm:p-3 text-left sm:max-h-none sm:overflow-visible"
                 >
                   <div className="flex items-center justify-between gap-2 mb-2">
                     <span className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-amber-400">
@@ -2310,7 +2310,7 @@ export default function App() {
                 </div>
               )}
 
-            <div className="grid min-w-0 grid-cols-2 items-stretch gap-2.5 sm:flex sm:flex-wrap sm:items-center sm:gap-3">
+            <div className="result-actions grid min-w-0 grid-cols-2 items-stretch gap-2.5 sm:flex sm:flex-wrap sm:items-center sm:gap-3">
               {uiStatus === 'won' && snapshot.isHigherMath ? (
                 <button
                   type="button"
