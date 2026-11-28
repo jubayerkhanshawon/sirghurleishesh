@@ -106,6 +106,7 @@ export default function App() {
     )
   );
   const holdingWriteRef = useRef(false);
+  const pendingStartStageRef = useRef(0);
   const audioRef = useRef(new ClassroomAudio());
   const hudRefs = useRef<HudLiveRefs>({
     progressFill: null,
@@ -164,6 +165,7 @@ export default function App() {
   const [resetSignal, setResetSignal] = useState(0);
   const [showLoadout, setShowLoadout] = useState(false);
   const [showTutorial, setShowTutorial] = useState(false);
+  const [showBrainWarning, setShowBrainWarning] = useState(false);
   const [confirmResetStats, setConfirmResetStats] = useState(false);
   const [newlyUnlocked, setNewlyUnlocked] = useState<CosmeticItem[]>([]);
   const [runHistory, setRunHistory] = useState<SubjectMarksheetEntry[]>([]);
@@ -243,6 +245,7 @@ export default function App() {
     setNameError(null);
     setShowLoadout(false);
     setShowTutorial(false);
+    setShowBrainWarning(false);
     setConfirmResetStats(false);
     setNewlyUnlocked([]);
     setRunHistory([]);
@@ -276,9 +279,29 @@ export default function App() {
     }
   }, []);
 
+  const requestStartStageRun = useCallback((stageIdx: number) => {
+    const cleanName = sanitizeStudentName(playerNameRef.current);
+    if (!isValidPlayerName(cleanName)) {
+      setNameError('Write your name first to enter the exam hall!');
+      playerNameInputRef.current?.focus();
+      return;
+    }
+    pendingStartStageRef.current = stageIdx;
+    setShowBrainWarning(true);
+  }, []);
+
+  const confirmBrainWarning = useCallback(() => {
+    setShowBrainWarning(false);
+    startStageRun(pendingStartStageRef.current, false);
+  }, [startStageRun]);
+
+  const cancelBrainWarning = useCallback(() => {
+    setShowBrainWarning(false);
+  }, []);
+
   const startFromTitle = useCallback(() => {
-    startStageRun(selectedStageIndex, false);
-  }, [selectedStageIndex, startStageRun]);
+    requestStartStageRun(selectedStageIndex);
+  }, [requestStartStageRun, selectedStageIndex]);
 
   const startOrRestartGame = useCallback(() => {
     startStageRun(selectedStageIndex, true);
@@ -535,6 +558,17 @@ export default function App() {
   // Global Keyboard & Pointer Hygiene
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (showBrainWarning) {
+        if (e.code === 'Escape') {
+          e.preventDefault();
+          cancelBrainWarning();
+        } else if (e.code === 'Enter' && !e.repeat) {
+          e.preventDefault();
+          confirmBrainWarning();
+        }
+        return;
+      }
+
       const target = e.target as HTMLElement | null;
       const isTypingInInput =
         target instanceof HTMLInputElement ||
@@ -620,14 +654,14 @@ export default function App() {
         e.code === 'Enter'
       ) {
         e.preventDefault();
-        startOrRestartGame();
+        requestStartStageRun(0);
         return;
       }
 
       if (status === 'won' && e.code === 'Enter') {
         e.preventDefault();
         if (simRef.current.isHigherMath) {
-          startStageRun(0, false);
+          requestStartStageRun(0);
         } else {
           advanceToNextPaper();
         }
@@ -677,9 +711,13 @@ export default function App() {
   }, [
     advanceToNextPaper,
     closeTutorialAndPlay,
+    cancelBrainWarning,
+    confirmBrainWarning,
     handleToggleMute,
     handleUsePowerUp,
+    requestStartStageRun,
     showLoadout,
+    showBrainWarning,
     showTutorial,
     skipIntro,
     startFromTitle,
@@ -950,7 +988,7 @@ export default function App() {
               </div>
 
               {/* Top-Right: Utility Icon Controls */}
-              <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-2 sm:order-3">
+              <div className="pointer-events-auto flex max-w-[132px] flex-wrap items-center justify-end gap-1 sm:order-3 sm:max-w-none sm:flex-nowrap sm:gap-2">
                 <button
                   type="button"
                   data-utility-btn="true"
@@ -961,7 +999,7 @@ export default function App() {
                     e.currentTarget.blur();
                     handleToggleMute();
                   }}
-                  className="flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-lg border border-amber-500/25 bg-[#12151d]/90 text-amber-200 hover:border-amber-400/60 hover:text-amber-400 transition-colors cursor-pointer"
+                  className="flex h-10 w-10 items-center justify-center rounded-lg border border-amber-500/25 bg-[#12151d]/90 text-amber-200 hover:border-amber-400/60 hover:text-amber-400 transition-colors cursor-pointer"
                 >
                   {isMuted ? (
                     <VolumeX className="w-4 h-4" />
@@ -981,7 +1019,7 @@ export default function App() {
                     e.currentTarget.blur();
                     togglePause();
                   }}
-                  className="flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-lg border border-amber-500/25 bg-[#12151d]/90 text-amber-200 hover:border-amber-400/60 hover:text-amber-400 transition-colors cursor-pointer"
+                  className="flex h-10 w-10 items-center justify-center rounded-lg border border-amber-500/25 bg-[#12151d]/90 text-amber-200 hover:border-amber-400/60 hover:text-amber-400 transition-colors cursor-pointer"
                 >
                   {uiStatus === 'paused' ? (
                     <Play className="w-4 h-4" />
@@ -993,13 +1031,13 @@ export default function App() {
                   type="button"
                   data-utility-btn="true"
                   tabIndex={-1}
-                  aria-label="Restart run (R)"
-                  title="Instant Restart (R)"
+                  aria-label="Restart current subject (R)"
+                  title="Restart Current Subject (R)"
                   onClick={(e) => {
                     e.currentTarget.blur();
                     startOrRestartGame();
                   }}
-                  className="flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-lg border border-amber-500/25 bg-[#12151d]/90 text-amber-200 hover:border-amber-400/60 hover:text-amber-400 transition-colors cursor-pointer"
+                  className="flex h-10 w-10 items-center justify-center rounded-lg border border-amber-500/25 bg-[#12151d]/90 text-amber-200 hover:border-amber-400/60 hover:text-amber-400 transition-colors cursor-pointer"
                 >
                   <RotateCcw className="w-4 h-4" />
                 </button>
@@ -1013,7 +1051,7 @@ export default function App() {
                     e.currentTarget.blur();
                     openTutorialFromHud();
                   }}
-                  className="flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-lg border border-amber-500/25 bg-[#12151d]/90 text-amber-200 hover:border-amber-400/60 hover:text-amber-400 transition-colors cursor-pointer"
+                  className="flex h-10 w-10 items-center justify-center rounded-lg border border-amber-500/25 bg-[#12151d]/90 text-amber-200 hover:border-amber-400/60 hover:text-amber-400 transition-colors cursor-pointer"
                 >
                   <HelpCircle className="w-4 h-4" />
                 </button>
@@ -1027,7 +1065,7 @@ export default function App() {
                     e.currentTarget.blur();
                     returnToTitle();
                   }}
-                  className="flex h-9 w-9 sm:h-10 sm:w-10 items-center justify-center rounded-lg border border-orange-500/30 bg-[#12151d]/90 text-orange-300 hover:border-orange-400 hover:text-orange-200 transition-colors cursor-pointer"
+                  className="flex h-10 w-10 items-center justify-center rounded-lg border border-orange-500/30 bg-[#12151d]/90 text-orange-300 hover:border-orange-400 hover:text-orange-200 transition-colors cursor-pointer"
                 >
                   <LogOut className="w-4 h-4" />
                 </button>
@@ -1380,16 +1418,19 @@ export default function App() {
               </div>
             )}
             <div className="sm:hidden w-full max-w-xs px-2">
-              <div
+              <button
+                type="button"
                 ref={(el) => {
                   hudRefs.current.mobileHoldPad = el;
                 }}
+                aria-label="Press and hold to peek at the notebook and copy"
+                aria-pressed="false"
                 data-holding="false"
                 data-testid="mobile-hold-pad"
-                className="w-full rounded-xl border-2 border-amber-400/60 bg-[#12151d]/85 py-3.5 text-center text-xs font-black uppercase tracking-[0.14em] text-amber-200 shadow-[0_0_24px_rgba(245,158,11,0.25)] transition-colors data-[holding=true]:border-emerald-400 data-[holding=true]:bg-emerald-500/25 data-[holding=true]:text-emerald-200 data-[holding=true]:shadow-[0_0_28px_rgba(16,185,129,0.4)]"
+                className="pointer-events-auto min-h-14 w-full touch-none select-none rounded-xl border-2 border-amber-400/60 bg-[#12151d]/90 px-3 py-3 text-center text-xs font-black uppercase tracking-[0.1em] text-amber-100 shadow-[0_0_24px_rgba(245,158,11,0.25)] transition-colors active:scale-[0.99] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-200 data-[holding=true]:border-emerald-400 data-[holding=true]:bg-emerald-500/25 data-[holding=true]:text-emerald-200 data-[holding=true]:shadow-[0_0_28px_rgba(16,185,129,0.4)] cursor-pointer"
               >
-                HOLD ANYWHERE TO PEEK &amp; COPY
-              </div>
+                PRESS &amp; HOLD TO PEEK + COPY · RELEASE TO STOP
+              </button>
             </div>
             <p className="hidden sm:block rounded px-3 py-0.5 bg-[#0b0d12]/70 text-xs font-medium tracking-[0.12em] uppercase text-amber-100/80">
               Hold Space or Left-Click to Peek &amp; Copy · Release to Freeze · R Instant Restart
@@ -2035,7 +2076,7 @@ export default function App() {
                 onClick={startOrRestartGame}
                 className="w-full py-2.5 rounded-lg border border-amber-500/30 bg-[#1a1e29] hover:border-amber-400 text-amber-100 font-semibold uppercase tracking-wider text-xs cursor-pointer"
               >
-                Restart Shift (R)
+                Restart This Subject (R)
               </button>
               <button
                 type="button"
@@ -2065,7 +2106,7 @@ export default function App() {
                 : 'Caught by Sir'
             }
             data-testid="gameover-modal"
-            className={`w-full max-w-md rounded-xl border p-6 shadow-2xl text-center ${
+            className={`max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-xl border p-5 sm:p-6 shadow-2xl text-center ${
               uiStatus === 'won'
                 ? 'border-emerald-400/50 bg-[#111917]'
                 : uiStatus === 'timeout'
@@ -2259,14 +2300,14 @@ export default function App() {
                 </div>
               )}
 
-            <div className="flex flex-wrap items-center gap-2.5 sm:gap-3">
+            <div className="grid grid-cols-2 items-stretch gap-2.5 sm:flex sm:items-center sm:gap-3">
               {uiStatus === 'won' && snapshot.isHigherMath ? (
                 <button
                   type="button"
                   data-start="true"
                   data-testid="play-again-btn"
-                  onClick={() => startStageRun(0, false)}
-                  className="flex-1 py-3.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-[#09120e] font-extrabold text-sm uppercase tracking-wider whitespace-nowrap cursor-pointer transition-colors"
+                  onClick={() => requestStartStageRun(0)}
+                  className="col-span-2 min-h-12 py-3.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-[#09120e] font-extrabold text-sm uppercase tracking-wider whitespace-nowrap cursor-pointer transition-colors sm:flex-1"
                 >
                   Play Again
                 </button>
@@ -2275,7 +2316,7 @@ export default function App() {
                   type="button"
                   data-start="true"
                   onClick={advanceToNextPaper}
-                  className="flex-1 py-3.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-[#09120e] font-extrabold text-sm uppercase tracking-wider whitespace-nowrap cursor-pointer transition-colors"
+                  className="col-span-2 min-h-12 py-3.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-[#09120e] font-extrabold text-sm uppercase tracking-wider whitespace-nowrap cursor-pointer transition-colors sm:flex-1"
                 >
                   Next: {getPaperStageConfig(snapshot.paperNumber + 1).subjectName} ({snapshot.paperNumber + 1}/{TOTAL_SUBJECTS}) →
                 </button>
@@ -2283,10 +2324,19 @@ export default function App() {
                 <button
                   type="button"
                   data-start="true"
-                  onClick={startOrRestartGame}
-                  className="flex-1 py-3.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-[#0b0d12] font-extrabold text-sm uppercase tracking-wider whitespace-nowrap cursor-pointer transition-colors"
+                  onClick={() => requestStartStageRun(0)}
+                  className="col-span-2 min-h-12 py-3.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-[#0b0d12] font-extrabold text-sm uppercase tracking-wider whitespace-nowrap cursor-pointer transition-colors sm:flex-1"
                 >
-                  Try Again (R)
+                  New Run from Bangla (1/6)
+                </button>
+              )}
+              {(uiStatus === 'caught' || uiStatus === 'timeout') && (
+                <button
+                  type="button"
+                  onClick={startOrRestartGame}
+                  className="min-h-12 rounded-lg border border-amber-400/40 bg-amber-500/10 px-3 py-3 text-amber-100 font-bold text-xs uppercase tracking-wider cursor-pointer hover:bg-amber-500/20 transition-colors"
+                >
+                  Retry This Subject (R)
                 </button>
               )}
               {uiStatus === 'won' && !snapshot.isHigherMath && (
@@ -2295,17 +2345,71 @@ export default function App() {
                   onClick={startOrRestartGame}
                   className="px-4 py-3.5 rounded-lg border border-white/15 bg-transparent hover:bg-white/5 text-amber-100/80 font-semibold text-xs uppercase tracking-wider whitespace-nowrap cursor-pointer"
                 >
-                  Restart (R)
+                  Restart Subject (R)
                 </button>
               )}
               <button
                 type="button"
                 onClick={returnToTitle}
-                className="px-4 py-3.5 rounded-lg border border-white/15 bg-transparent hover:bg-white/5 text-amber-100/80 font-semibold text-xs uppercase tracking-wider whitespace-nowrap cursor-pointer"
+                className="min-h-12 rounded-lg border border-white/15 bg-transparent px-4 py-3.5 hover:bg-white/5 text-amber-100/80 font-semibold text-xs uppercase tracking-wider whitespace-nowrap cursor-pointer"
               >
                 Title
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {showBrainWarning && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-[#07090e]/90 p-4 sm:p-6">
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="brain-warning-title"
+            aria-describedby="brain-warning-copy"
+            data-testid="brain-warning-modal"
+            className="my-auto max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-2xl border border-amber-400/55 bg-[#12151d] p-5 text-center shadow-[0_0_48px_rgba(245,158,11,0.2)] sm:p-7"
+          >
+            <div aria-hidden="true" className="mb-3 text-4xl">
+              🧠🚨
+            </div>
+            <p className="mb-1 text-[10px] font-extrabold uppercase tracking-[0.2em] text-amber-400">
+              Exam Hall Warning
+            </p>
+            <h2
+              id="brain-warning-title"
+              className="mb-3 text-2xl font-black tracking-tight text-amber-50 sm:text-3xl"
+            >
+              মাথায় ১২টা বাজানোর সতর্কতা!
+            </h2>
+            <p
+              id="brain-warning-copy"
+              className="mx-auto mb-5 max-w-sm text-sm leading-relaxed text-amber-100/85"
+            >
+              Sir-এর fake-out, দ্রুত কপি, আর Higher Math-এর 99% trap মাথা একটু ঘুরিয়ে দিতে পারে। ভয় নেই—Sir শুধু game-এর ভেতরেই, আর চাইলে যেকোনো সময় pause করা যাবে!
+            </p>
+            <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              <button
+                type="button"
+                autoFocus
+                data-testid="brain-warning-continue"
+                onClick={confirmBrainWarning}
+                className="min-h-12 rounded-xl bg-amber-400 px-4 py-3 text-sm font-extrabold text-[#0b0d12] transition-colors hover:bg-amber-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-100 cursor-pointer"
+              >
+                আমি রেডি — পরীক্ষা শুরু!
+              </button>
+              <button
+                type="button"
+                data-testid="brain-warning-cancel"
+                onClick={cancelBrainWarning}
+                className="min-h-12 rounded-xl border border-white/15 px-4 py-3 text-sm font-bold text-amber-100/80 transition-colors hover:bg-white/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-100 cursor-pointer"
+              >
+                একটু পরে
+              </button>
+            </div>
+            <p className="mt-4 text-[11px] text-amber-200/50">
+              Enter = Start · Esc = Back
+            </p>
           </div>
         </div>
       )}

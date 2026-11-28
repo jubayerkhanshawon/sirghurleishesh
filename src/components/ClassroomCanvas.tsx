@@ -69,7 +69,7 @@ export interface HudLiveRefs {
   introTitle: HTMLSpanElement | null;
   introCaption: HTMLSpanElement | null;
   escapeCaption: HTMLSpanElement | null;
-  mobileHoldPad: HTMLDivElement | null;
+  mobileHoldPad: HTMLButtonElement | null;
   distractionWrap: HTMLDivElement | null;
   distractionText: HTMLSpanElement | null;
   feintWrap: HTMLDivElement | null;
@@ -602,9 +602,13 @@ export function ClassroomCanvas({
         const prevHeld = hudRefs.current.mobileHoldPad.dataset.holding === 'true';
         if (isHeld !== prevHeld) {
           hudRefs.current.mobileHoldPad.dataset.holding = isHeld ? 'true' : 'false';
+          hudRefs.current.mobileHoldPad.setAttribute(
+            'aria-pressed',
+            isHeld ? 'true' : 'false'
+          );
           hudRefs.current.mobileHoldPad.textContent = isHeld
-            ? 'PEEKING & COPYING...'
-            : 'HOLD ANYWHERE TO PEEK & COPY';
+            ? 'PEEKING + COPYING… RELEASE TO STOP'
+            : 'PRESS & HOLD TO PEEK + COPY · RELEASE TO STOP';
         }
       }
 
