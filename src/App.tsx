@@ -61,8 +61,6 @@ import {
   NOISE_DANGER_THRESHOLD,
   returnToTitleFromSim,
   skipIntroInSim,
-  STAGES,
-  SUBJECTS,
   SubjectMarksheetEntry,
   TOTAL_SUBJECTS,
 } from './game/sirAI';
@@ -306,8 +304,8 @@ export default function App() {
   }, []);
 
   const startFromTitle = useCallback(() => {
-    requestStartStageRun(selectedStageIndex);
-  }, [requestStartStageRun, selectedStageIndex]);
+    requestStartStageRun(0);
+  }, [requestStartStageRun]);
 
   const startOrRestartGame = useCallback(() => {
     startStageRun(selectedStageIndex, true);
@@ -764,7 +762,6 @@ export default function App() {
   const isGameOver =
     uiStatus === 'caught' || uiStatus === 'timeout' || uiStatus === 'won';
   const currentPaperCfg = getPaperStageConfig(activePaperNumber);
-  const selectedStageCfg = getPaperStageConfig(selectedStageIndex + 1);
   const trapWidthPct = Math.max(5, 100 - currentPaperCfg.trapThreshold);
   const availablePoints = getAvailablePoints(savedStats);
 
@@ -1667,57 +1664,6 @@ export default function App() {
                 নিচের বোতাম চেপে ধরে কপি করো, Sir সতর্ক হলে ছেড়ে দাও। Noise লাল হলে থামো—ছয়টি subject পেরিয়ে Higher Math-এর 99% trap সামলাতে হবে!
               </p>
             </aside>
-
-            {/* 6-Subject Selector */}
-            <div className="mb-5">
-              <h2 className="text-xs font-semibold text-amber-300/80 mb-2">
-                Exam Hall Roster (1/6 to 6/6)
-              </h2>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 max-w-2xl">
-                {SUBJECTS.map((subj) => {
-                  const locked = subj.stageIndex > savedStats.highestStageUnlocked;
-                  const selected = subj.stageIndex === selectedStageIndex;
-                  const stageCfg = getPaperStageConfig(subj.subjectNumber);
-                  return (
-                    <button
-                      key={subj.stageIndex}
-                      type="button"
-                      disabled={locked}
-                      data-testid={`subject-btn-${subj.subjectNumber}`}
-                      onClick={() => {
-                        if (!locked) {
-                          setSelectedStageIndex(subj.stageIndex);
-                          setActivePaperNumber(subj.subjectNumber);
-                        }
-                      }}
-                      className={`flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left transition-colors ${
-                        locked
-                          ? 'border-white/10 bg-[#10131a]/65 text-white/35 cursor-not-allowed'
-                          : selected
-                          ? 'border-amber-400 bg-amber-500/20 text-amber-100 cursor-pointer'
-                          : 'border-amber-500/25 bg-[#12151d]/90 text-amber-200/85 hover:border-amber-400/60 cursor-pointer'
-                      }`}
-                    >
-                      <div className="min-w-0">
-                        <div className="text-[10px] font-semibold opacity-75 tabular-nums">
-                          Subject {subj.subjectNumber}/{TOTAL_SUBJECTS} · {stageCfg.timeLimit}s
-                        </div>
-                        <div className="text-xs font-extrabold leading-snug truncate">
-                          {subj.name}
-                        </div>
-                      </div>
-                      {locked && <Lock className="w-3.5 h-3.5 shrink-0" />}
-                    </button>
-                  );
-                })}
-              </div>
-              <div className="mt-2 text-xs text-amber-200/75">
-                <span className="font-bold text-amber-300">
-                  {selectedStageCfg.stageName}:
-                </span>{' '}
-                {STAGES[selectedStageIndex].subtitle}
-              </div>
-            </div>
 
             {/* Required Player Nameplate Input */}
             <div className="mb-4 max-w-md">
