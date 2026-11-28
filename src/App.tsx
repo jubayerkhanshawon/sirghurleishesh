@@ -606,7 +606,11 @@ export default function App() {
           status === 'won'
         ) {
           e.preventDefault();
-          startOrRestartGame();
+          if (status === 'caught' || status === 'timeout') {
+            requestStartStageRun(0);
+          } else {
+            startOrRestartGame();
+          }
           return;
         }
       }
@@ -2328,15 +2332,6 @@ export default function App() {
                   className="col-span-2 min-h-12 py-3.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-[#0b0d12] font-extrabold text-sm uppercase tracking-wider whitespace-nowrap cursor-pointer transition-colors sm:flex-1"
                 >
                   New Run from Bangla (1/6)
-                </button>
-              )}
-              {(uiStatus === 'caught' || uiStatus === 'timeout') && (
-                <button
-                  type="button"
-                  onClick={startOrRestartGame}
-                  className="min-h-12 rounded-lg border border-amber-400/40 bg-amber-500/10 px-3 py-3 text-amber-100 font-bold text-xs uppercase tracking-wider cursor-pointer hover:bg-amber-500/20 transition-colors"
-                >
-                  Retry This Subject (R)
                 </button>
               )}
               {uiStatus === 'won' && !snapshot.isHigherMath && (

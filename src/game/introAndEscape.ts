@@ -51,7 +51,7 @@ export const INTRO_CAPTIONS_BN: IntroCaptionSegment[] = [
   {
     until: 0.34,
     title: 'শান্ত হও',
-    text: 'একটু দম নাও। আগে নিজের সিটটা খুঁজে নিই।',
+    text: 'একটু দম নিয়ে নিই। আগে নিজের সিটটা খুঁজে নিই।',
   },
   {
     until: 0.51,
@@ -71,7 +71,7 @@ export const INTRO_CAPTIONS_BN: IntroCaptionSegment[] = [
   {
     until: 1.01,
     title: 'প্রস্তুত হও',
-    text: 'সিটে বসো—ছয় পত্র শেষ করে বের হতে হবে!',
+    text: 'সিটে বসো—ছয়টি পত্র শেষ করেই বের হতে হবে!',
   },
 ];
 
