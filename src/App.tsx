@@ -166,6 +166,7 @@ export default function App() {
   const [showLoadout, setShowLoadout] = useState(false);
   const [showTutorial, setShowTutorial] = useState(false);
   const [showBrainWarning, setShowBrainWarning] = useState(false);
+  const hasSeenBrainWarningRef = useRef(false);
   const [confirmResetStats, setConfirmResetStats] = useState(false);
   const [newlyUnlocked, setNewlyUnlocked] = useState<CosmeticItem[]>([]);
   const [runHistory, setRunHistory] = useState<SubjectMarksheetEntry[]>([]);
@@ -287,11 +288,16 @@ export default function App() {
       return;
     }
     pendingStartStageRef.current = stageIdx;
+    if (hasSeenBrainWarningRef.current) {
+      startStageRun(stageIdx, false);
+      return;
+    }
     setShowBrainWarning(true);
-  }, []);
+  }, [startStageRun]);
 
   const confirmBrainWarning = useCallback(() => {
     setShowBrainWarning(false);
+    hasSeenBrainWarningRef.current = true;
     startStageRun(pendingStartStageRef.current, false);
   }, [startStageRun]);
 
@@ -2096,7 +2102,7 @@ export default function App() {
 
       {/* GAME OVER / TIMEOUT / VICTORY MODAL */}
       {isGameOver && (
-        <div className="fixed inset-0 flex items-center justify-center bg-[#090b10]/70 p-4">
+        <div className="fixed inset-0 flex items-center justify-center overflow-x-hidden overflow-y-auto bg-[#090b10]/70 p-3 sm:p-4">
           <div
             role="dialog"
             aria-modal="true"
@@ -2110,7 +2116,7 @@ export default function App() {
                 : 'Caught by Sir'
             }
             data-testid="gameover-modal"
-            className={`max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-xl border p-5 sm:p-6 shadow-2xl text-center ${
+            className={`my-auto min-w-0 max-h-[90dvh] w-full max-w-md overflow-x-hidden overflow-y-auto rounded-xl border p-4 sm:p-6 shadow-2xl text-center ${
               uiStatus === 'won'
                 ? 'border-emerald-400/50 bg-[#111917]'
                 : uiStatus === 'timeout'
@@ -2136,7 +2142,7 @@ export default function App() {
                 : `${snapshot.stageName} · Dhora Khaiso!`}
             </div>
 
-            <h2 className="text-2xl sm:text-3xl font-black tracking-tight text-amber-50 mb-2">
+            <h2 className="break-words text-2xl sm:text-3xl font-black tracking-tight text-amber-50 mb-2">
               {uiStatus === 'won' && snapshot.isHigherMath
                 ? 'Escaped the Exam Hall!'
                 : uiStatus === 'won'
@@ -2304,14 +2310,14 @@ export default function App() {
                 </div>
               )}
 
-            <div className="grid grid-cols-2 items-stretch gap-2.5 sm:flex sm:items-center sm:gap-3">
+            <div className="grid min-w-0 grid-cols-2 items-stretch gap-2.5 sm:flex sm:flex-wrap sm:items-center sm:gap-3">
               {uiStatus === 'won' && snapshot.isHigherMath ? (
                 <button
                   type="button"
                   data-start="true"
                   data-testid="play-again-btn"
                   onClick={() => requestStartStageRun(0)}
-                  className="col-span-2 min-h-12 py-3.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-[#09120e] font-extrabold text-sm uppercase tracking-wider whitespace-nowrap cursor-pointer transition-colors sm:flex-1"
+                  className="col-span-2 min-h-12 min-w-0 py-3.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-[#09120e] font-extrabold text-sm uppercase tracking-wider whitespace-normal break-words cursor-pointer transition-colors sm:basis-full"
                 >
                   Play Again
                 </button>
@@ -2320,7 +2326,7 @@ export default function App() {
                   type="button"
                   data-start="true"
                   onClick={advanceToNextPaper}
-                  className="col-span-2 min-h-12 py-3.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-[#09120e] font-extrabold text-sm uppercase tracking-wider whitespace-nowrap cursor-pointer transition-colors sm:flex-1"
+                  className="col-span-2 min-h-12 min-w-0 py-3.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-[#09120e] font-extrabold text-sm uppercase tracking-wider whitespace-normal break-words cursor-pointer transition-colors sm:basis-full"
                 >
                   Next: {getPaperStageConfig(snapshot.paperNumber + 1).subjectName} ({snapshot.paperNumber + 1}/{TOTAL_SUBJECTS}) →
                 </button>
@@ -2329,7 +2335,7 @@ export default function App() {
                   type="button"
                   data-start="true"
                   onClick={() => requestStartStageRun(0)}
-                  className="col-span-2 min-h-12 py-3.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-[#0b0d12] font-extrabold text-sm uppercase tracking-wider whitespace-nowrap cursor-pointer transition-colors sm:flex-1"
+                  className="col-span-2 min-h-12 min-w-0 py-3.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-[#0b0d12] font-extrabold text-sm uppercase tracking-wider whitespace-normal break-words cursor-pointer transition-colors sm:basis-full"
                 >
                   New Run from Bangla (1/6)
                 </button>
@@ -2338,7 +2344,7 @@ export default function App() {
                 <button
                   type="button"
                   onClick={startOrRestartGame}
-                  className="px-4 py-3.5 rounded-lg border border-white/15 bg-transparent hover:bg-white/5 text-amber-100/80 font-semibold text-xs uppercase tracking-wider whitespace-nowrap cursor-pointer"
+                  className="min-w-0 flex-1 px-3 py-3.5 rounded-lg border border-white/15 bg-transparent hover:bg-white/5 text-amber-100/80 font-semibold text-xs uppercase tracking-wider whitespace-normal break-words cursor-pointer"
                 >
                   Restart Subject (R)
                 </button>
@@ -2346,7 +2352,7 @@ export default function App() {
               <button
                 type="button"
                 onClick={returnToTitle}
-                className="min-h-12 rounded-lg border border-white/15 bg-transparent px-4 py-3.5 hover:bg-white/5 text-amber-100/80 font-semibold text-xs uppercase tracking-wider whitespace-nowrap cursor-pointer"
+                className="min-h-12 min-w-0 flex-1 rounded-lg border border-white/15 bg-transparent px-3 py-3.5 hover:bg-white/5 text-amber-100/80 font-semibold text-xs uppercase tracking-wider whitespace-normal break-words cursor-pointer"
               >
                 Title
               </button>
