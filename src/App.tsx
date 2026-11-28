@@ -289,7 +289,7 @@ export default function App() {
     }
     pendingStartStageRef.current = stageIdx;
     if (hasSeenBrainWarningRef.current) {
-      startStageRun(stageIdx, false);
+      startStageRun(stageIdx, true);
       return;
     }
     setShowBrainWarning(true);
@@ -770,7 +770,7 @@ export default function App() {
 
   return (
     <div
-      className="relative w-screen h-[100dvh] overflow-hidden select-none bg-[#0b0d12] text-[#f5efe6]"
+      className="relative h-full w-full overflow-hidden select-none bg-[#0b0d12] text-[#f5efe6]"
       onPointerDown={handleViewportPointerDown}
       onPointerUp={handleViewportPointerUp}
       onPointerCancel={handleViewportPointerUp}
@@ -935,7 +935,7 @@ export default function App() {
             data-testid="hud-sweat-overlay"
             data-active="false"
             data-droplets="0"
-            className="pointer-events-none fixed inset-0 w-screen h-[100dvh]"
+            className="pointer-events-none fixed inset-0 h-full w-full"
           />
 
           {/* Top Bar (responsive: compact 2-row on phones, 3-col on desktop) */}
@@ -1737,13 +1737,13 @@ export default function App() {
               )}
             </div>
 
-            <div className="flex flex-wrap items-center gap-3">
+            <div className="flex flex-wrap items-stretch gap-2.5 sm:gap-3">
               <button
                 type="button"
                 data-start="true"
                 aria-disabled={!isValidPlayerName(playerName)}
                 onClick={startFromTitle}
-                className={`px-7 py-3.5 rounded-lg font-extrabold text-base tracking-wide uppercase transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                className={`w-full min-w-0 justify-center px-4 py-3.5 rounded-lg text-center font-extrabold text-base tracking-wide uppercase transition-colors whitespace-normal cursor-pointer sm:w-auto sm:shrink-0 sm:px-7 ${
                   isValidPlayerName(playerName)
                     ? 'bg-amber-500 hover:bg-amber-400 active:translate-y-px text-[#0b0d12] shadow-[0_6px_24px_rgba(245,158,11,0.35)]'
                     : 'border border-amber-500/40 bg-[#1a1e29]/90 text-amber-200/75 hover:border-amber-400'
@@ -1758,7 +1758,7 @@ export default function App() {
                 type="button"
                 data-testid="open-cosmetics-btn"
                 onClick={() => setShowLoadout(true)}
-                className="inline-flex items-center gap-2 px-5 py-3.5 rounded-lg border border-amber-500/35 bg-[#12151d]/92 hover:border-amber-400 text-amber-100 font-bold text-sm whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                className="inline-flex w-full min-w-0 items-center justify-center gap-2 px-4 py-3.5 rounded-lg border border-amber-500/35 bg-[#12151d]/92 hover:border-amber-400 text-amber-100 font-bold text-sm text-center whitespace-normal transition-colors cursor-pointer sm:w-auto sm:shrink-0 sm:px-5"
               >
                 <SlidersHorizontal className="w-4 h-4 text-amber-400" />
                 Desk Store ({availablePoints.toLocaleString()} PTS)
@@ -1768,7 +1768,7 @@ export default function App() {
                 type="button"
                 data-testid="open-tutorial-btn"
                 onClick={() => setShowTutorial(true)}
-                className="inline-flex items-center gap-2 px-4 py-3.5 rounded-lg border border-white/15 bg-[#12151d]/85 hover:border-amber-400/60 text-amber-100/90 font-bold text-sm whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+                className="inline-flex w-full min-w-0 items-center justify-center gap-2 px-4 py-3.5 rounded-lg border border-white/15 bg-[#12151d]/85 hover:border-amber-400/60 text-amber-100/90 font-bold text-sm text-center whitespace-normal transition-colors cursor-pointer sm:w-auto sm:shrink-0"
               >
                 <HelpCircle className="w-4 h-4 text-sky-400" />
                 How to Play
@@ -1778,7 +1778,7 @@ export default function App() {
 
           {/* Flat bottom control hint */}
           <div className="text-center">
-            <p className="text-xs font-medium tracking-[0.14em] uppercase text-amber-100/65">
+            <p className="mx-auto max-w-3xl text-[10px] leading-relaxed font-medium tracking-[0.08em] sm:text-xs sm:tracking-[0.14em] uppercase text-amber-100/65">
               Hold Space or Left-Click to Peek &amp; Copy · Release to Freeze · R Instant Restart · M Mute
             </p>
           </div>

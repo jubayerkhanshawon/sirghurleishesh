@@ -1489,7 +1489,7 @@ export function ClassroomCanvas({
   return (
     <div
       ref={mountRef}
-      className="fixed inset-0 w-screen h-[100dvh] overflow-hidden bg-[#0b0d12]"
+      className="fixed inset-0 h-full w-full overflow-hidden bg-[#0b0d12]"
     />
   );
 }
