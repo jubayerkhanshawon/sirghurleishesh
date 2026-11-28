@@ -7,38 +7,76 @@ export interface IntroCaptionSegment {
   text: string;
 }
 
-export const INTRO_CAPTIONS: IntroCaptionSegment[] = [
+export type IntroLanguage = 'bn' | 'en';
+
+export const INTRO_CAPTIONS_EN: IntroCaptionSegment[] = [
   {
     until: 0.17,
     title: 'Exam Hall · 1/6',
-    text: 'Exam hall-e dhuklam... ajke to Bangla 1st Paper!',
+    text: "Exam time. Bangla first—and I'm not ready!",
   },
   {
     until: 0.34,
-    title: 'Panic Mode',
-    text: 'Ami to ekdom-i kichu pori nai... matha ghurtesey bhai!',
+    title: 'Stay Calm',
+    text: 'Breathe. First, find my seat.',
   },
   {
     until: 0.51,
-    title: 'Danger Alert',
-    text: 'Oi dekho Sir! Mood khub kharap — chokhe choshma, dhorlei shesh!',
+    title: 'Sir Is Watching',
+    text: "He's right there. Don't get caught!",
   },
   {
     until: 0.68,
-    title: 'Secret Plan',
-    text: 'Shamner bench-ei topper Jubayer! O nonstop likhtese!',
+    title: 'The Plan',
+    text: "Jubayer's already writing. His notebook is my plan!",
   },
   {
     until: 0.85,
-    title: 'The Strategy',
-    text: 'Sir ghumale ba board-e likhle chup kore Jubayer-er khata copy korbo!',
+    title: 'Wait for a Chance',
+    text: 'Copy while Sir sleeps. Stop when he moves.',
   },
   {
     until: 1.01,
     title: 'Get Ready',
-    text: 'Seat-e boshe jai... 6-ta subject pass kore hall theke ber hoite hobe!',
+    text: "Take your seat. Six papers, then we're out!",
   },
 ];
+
+export const INTRO_CAPTIONS_BN: IntroCaptionSegment[] = [
+  {
+    until: 0.17,
+    title: 'পরীক্ষার হল · ১/৬',
+    text: 'পরীক্ষা শুরু—প্রথম পত্র বাংলা, আর আমি একদম প্রস্তুত নই!',
+  },
+  {
+    until: 0.34,
+    title: 'শান্ত হও',
+    text: 'একটু দম নাও। আগে নিজের সিটটা খুঁজে নিই।',
+  },
+  {
+    until: 0.51,
+    title: 'স্যার সামনেই',
+    text: 'স্যার ঠিক সামনে—ধরা পড়লে শেষ!',
+  },
+  {
+    until: 0.68,
+    title: 'গোপন প্ল্যান',
+    text: 'জুবায়ের তো লিখেই চলেছে। ওর খাতাটাই ভরসা!',
+  },
+  {
+    until: 0.85,
+    title: 'সুযোগের অপেক্ষা',
+    text: 'স্যার ঘুমালে কপি করব, নড়লেই হাত থামাব।',
+  },
+  {
+    until: 1.01,
+    title: 'প্রস্তুত হও',
+    text: 'সিটে বসো—ছয় পত্র শেষ করে বের হতে হবে!',
+  },
+];
+
+// Keep the original export name available for callers that use the default English captions.
+export const INTRO_CAPTIONS = INTRO_CAPTIONS_EN;
 
 export interface CameraCutscenePose {
   posX: number;
@@ -123,8 +161,12 @@ const INTRO_LOOK_POINTS: Waypoint3[] = [
   { t: 1.0, x: 0.12, y: 1.05, z: -3.1 }, // Settled seated gameplay framing
 ];
 
-export function computeIntroCameraPose(t01: number): CameraCutscenePose {
+export function computeIntroCameraPose(
+  t01: number,
+  language: IntroLanguage = 'bn'
+): CameraCutscenePose {
   const t = clamp01(t01);
+  const captions = language === 'bn' ? INTRO_CAPTIONS_BN : INTRO_CAPTIONS_EN;
   const pos = samplePiecewiseSmooth(INTRO_POS_POINTS, t);
   const look = samplePiecewiseSmooth(INTRO_LOOK_POINTS, t);
 
@@ -138,9 +180,9 @@ export function computeIntroCameraPose(t01: number): CameraCutscenePose {
   const doorClose = smoothstep((t - 0.58) / 0.34);
   const doorAngle = lerp(-1.55, 0, doorClose);
 
-  let captionTitle = INTRO_CAPTIONS[INTRO_CAPTIONS.length - 1].title;
-  let captionText = INTRO_CAPTIONS[INTRO_CAPTIONS.length - 1].text;
-  for (const seg of INTRO_CAPTIONS) {
+  let captionTitle = captions[captions.length - 1].title;
+  let captionText = captions[captions.length - 1].text;
+  for (const seg of captions) {
     if (t <= seg.until) {
       captionTitle = seg.title;
       captionText = seg.text;

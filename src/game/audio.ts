@@ -692,6 +692,37 @@ export class ClassroomAudio {
     });
   }
 
+  public playDoorClose(): void {
+    this.withRunningContext((ctx) => {
+      const now = ctx.currentTime;
+      const thud = ctx.createOscillator();
+      const thudGain = ctx.createGain();
+      thud.type = 'sine';
+      thud.frequency.setValueAtTime(145, now);
+      thud.frequency.exponentialRampToValueAtTime(58, now + 0.2);
+      thudGain.gain.setValueAtTime(0.0001, now);
+      thudGain.gain.exponentialRampToValueAtTime(0.16, now + 0.012);
+      thudGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.28);
+      thud.connect(thudGain);
+      thudGain.connect(ctx.destination);
+      thud.start(now);
+      thud.stop(now + 0.29);
+
+      const latch = ctx.createOscillator();
+      const latchGain = ctx.createGain();
+      latch.type = 'triangle';
+      latch.frequency.setValueAtTime(520, now + 0.1);
+      latch.frequency.exponentialRampToValueAtTime(185, now + 0.18);
+      latchGain.gain.setValueAtTime(0.0001, now + 0.1);
+      latchGain.gain.exponentialRampToValueAtTime(0.075, now + 0.112);
+      latchGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.23);
+      latch.connect(latchGain);
+      latchGain.connect(ctx.destination);
+      latch.start(now + 0.1);
+      latch.stop(now + 0.24);
+    });
+  }
+
   public playFootstep(sprint = false): void {
     this.withRunningContext((ctx) => {
       const now = ctx.currentTime;

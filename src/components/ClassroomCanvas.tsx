@@ -45,6 +45,7 @@ import {
 } from '../game/sweatEffect';
 import { computeJubayerWritingPose } from '../game/jubayerPose';
 import { JubayerPageFlipController } from '../game/jubayerNotebook';
+import type { IntroLanguage } from '../game/introAndEscape';
 
 export interface HudLiveRefs {
   progressFill: HTMLDivElement | null;
@@ -109,6 +110,8 @@ interface ClassroomCanvasProps {
   audioRef: React.MutableRefObject<ClassroomAudio>;
   equippedCosmetics: EquippedCosmetics;
   playerName: string;
+  introLanguage: IntroLanguage;
+  isTutorialOpen: boolean;
   onStatusChange: (snapshot: SnapshotStats) => void;
   onStatsTick: (bestProgress: number, fails: number) => void;
   resetSignal: number;
@@ -138,6 +141,8 @@ export function ClassroomCanvas({
   audioRef,
   equippedCosmetics,
   playerName,
+  introLanguage,
+  isTutorialOpen,
   onStatusChange,
   onStatsTick,
   resetSignal,
@@ -151,6 +156,10 @@ export function ClassroomCanvas({
   equippedCosmeticsRef.current = equippedCosmetics;
   const playerNameRef = useRef(playerName);
   playerNameRef.current = playerName;
+  const introLanguageRef = useRef(introLanguage);
+  introLanguageRef.current = introLanguage;
+  const isTutorialOpenRef = useRef(isTutorialOpen);
+  isTutorialOpenRef.current = isTutorialOpen;
 
   const onStatusChangeRef = useRef(onStatusChange);
   onStatusChangeRef.current = onStatusChange;
@@ -373,6 +382,7 @@ export function ClassroomCanvas({
     let animTime = 0;
     let wasSweatActive = false;
     let lastIntroCaption = '';
+    let introDoorCloseCuePlayed = false;
 
     function afterDraw(cb: () => void) {
       const gl = renderer.getContext() as WebGL2RenderingContext;
@@ -407,12 +417,17 @@ export function ClassroomCanvas({
       const dt = Math.min(Math.max(rawDt, 0.001), 0.05);
 
       const sim = simRef.current;
-      const isPaused = sim.status === 'paused';
+      const introIsFrozen = sim.status === 'intro' && isTutorialOpenRef.current;
+      const isPaused = sim.status === 'paused' || introIsFrozen;
       const simDt = isPaused ? 0 : dt;
       if (!isPaused) {
         animTime += dt;
       }
-      const events = stepGameSim(sim, dt, holdingWriteRef.current);
+      const events = stepGameSim(
+        sim,
+        simDt,
+        holdingWriteRef.current
+      );
 
       // Process discrete events for audio + confetti + React state transition
       for (const ev of events) {
@@ -463,7 +478,11 @@ export function ClassroomCanvas({
         isHigherMath: sim.isHigherMath,
       });
 
-      if (sim.status === 'intro' && sim.introTimer < sim.introDuration * 0.85) {
+      if (
+        sim.status === 'intro' &&
+        !introIsFrozen &&
+        sim.introTimer < sim.introDuration * 0.85
+      ) {
         stepAccum += dt;
         if (stepAccum >= 0.44) {
           stepAccum = 0;
@@ -484,6 +503,7 @@ export function ClassroomCanvas({
       if (sim.status !== prevStatus) {
         if (sim.status === 'intro') {
           lastIntroCaption = '';
+          introDoorCloseCuePlayed = false;
           const initPose = computeIntroCameraPose(0);
           camera.position.set(initPose.posX, initPose.posY, initPose.posZ);
           _currentLook.set(initPose.lookX, initPose.lookY, initPose.lookZ);
@@ -1286,7 +1306,10 @@ export function ClassroomCanvas({
 
       if (sim.status === 'intro') {
         const introT01 = sim.introTimer / Math.max(0.01, sim.introDuration);
-        const introPose = computeIntroCameraPose(introT01);
+        const introPose = computeIntroCameraPose(
+          introT01,
+          introLanguageRef.current
+        );
         sceneRefs.doorPivot.rotation.y = introPose.doorAngle;
         _camTargetPos.set(introPose.posX, introPose.posY, introPose.posZ);
         _camTargetLook.set(introPose.lookX, introPose.lookY, introPose.lookZ);
@@ -1297,6 +1320,10 @@ export function ClassroomCanvas({
         _currentLook.y = THREE.MathUtils.damp(_currentLook.y, _camTargetLook.y, 10, dt);
         _currentLook.z = THREE.MathUtils.damp(_currentLook.z, _camTargetLook.z, 10, dt);
         extraRoll = introPose.roll;
+        if (introT01 >= 0.92 && !introDoorCloseCuePlayed) {
+          introDoorCloseCuePlayed = true;
+          audioRef.current.playDoorClose();
+        }
         if (introPose.captionText !== lastIntroCaption) {
           lastIntroCaption = introPose.captionText;
           audioRef.current.playStoryBeatCue(introT01 >= 0.17 && introT01 <= 0.52);

@@ -71,6 +71,7 @@ import {
   MAX_STUDENT_NAME_LENGTH,
   sanitizeStudentName,
 } from './game/studentNames';
+import type { IntroLanguage } from './game/introAndEscape';
 
 const hasAutostartParam = () => {
   if (typeof window === 'undefined') return false;
@@ -159,6 +160,7 @@ export default function App() {
     savedStats.highestFailedProgress
   );
   const [isMuted, setIsMuted] = useState(false);
+  const [introLanguage, setIntroLanguage] = useState<IntroLanguage>('bn');
   const [resetSignal, setResetSignal] = useState(0);
   const [showLoadout, setShowLoadout] = useState(false);
   const [showTutorial, setShowTutorial] = useState(false);
@@ -240,6 +242,7 @@ export default function App() {
     holdingWriteRef.current = false;
     setNameError(null);
     setShowLoadout(false);
+    setShowTutorial(false);
     setConfirmResetStats(false);
     setNewlyUnlocked([]);
     setRunHistory([]);
@@ -366,13 +369,6 @@ export default function App() {
     setActiveStreak(nextSnap.streak);
     setSelectedStageIndex(nextSnap.stageIndex);
     setActivePaperNumber(nextSnap.paperNumber);
-
-    if (prevUiStatusRef.current === 'intro' && nextSnap.status === 'playing') {
-      simRef.current.status = 'paused';
-      setUiStatus('paused');
-      setShowTutorial(true);
-      return;
-    }
 
     setUiStatus(nextSnap.status);
 
@@ -745,6 +741,8 @@ export default function App() {
         audioRef={audioRef}
         equippedCosmetics={savedStats.equipped}
         playerName={playerName}
+        introLanguage={introLanguage}
+        isTutorialOpen={showTutorial}
         onStatusChange={handleStatusChange}
         onStatsTick={handleStatsTick}
         resetSignal={resetSignal}
@@ -764,10 +762,12 @@ export default function App() {
           <div className="flex items-start justify-between gap-4">
             <div className="rounded-lg border border-amber-500/35 bg-[#12151d]/90 px-4 py-2 shadow-lg">
               <div className="text-[10px] font-bold uppercase tracking-[0.18em] text-amber-400/80">
-                Exam Hall Entry
+                {introLanguage === 'bn' ? 'পরীক্ষার হলে প্রবেশ' : 'Exam Hall Entry'}
               </div>
               <div className="text-sm font-extrabold text-amber-100">
-                Subject 1/{TOTAL_SUBJECTS} · Bangla
+                {introLanguage === 'bn'
+                  ? `বিষয় ১/${TOTAL_SUBJECTS} · বাংলা`
+                  : `Subject 1/${TOTAL_SUBJECTS} · Bangla`}
               </div>
             </div>
 
@@ -778,7 +778,8 @@ export default function App() {
               onClick={skipIntro}
               className="pointer-events-auto px-3.5 py-2.5 sm:px-4 sm:py-2 rounded-lg border border-amber-400/55 bg-[#12151d]/92 hover:bg-amber-500 hover:text-[#0b0d12] text-xs font-extrabold uppercase tracking-wider text-amber-200 shadow-lg transition-colors whitespace-nowrap cursor-pointer"
             >
-              Skip Intro<span className="hidden sm:inline"> (Space)</span>
+              {introLanguage === 'bn' ? 'ইন্ট্রো এড়িয়ে যান' : 'Skip Intro'}
+              <span className="hidden sm:inline"> (Space)</span>
             </button>
           </div>
 
@@ -802,8 +803,52 @@ export default function App() {
                 }}
                 className="text-sm sm:text-base font-bold italic text-amber-100"
               >
-                Exam hall-e dhuklam... ajke to Bangla 1st Paper!
+                পরীক্ষা শুরু—প্রথম পত্র বাংলা, আর আমি একদম প্রস্তুত নই!
               </span>
+              <p className="mt-2 text-[11px] font-semibold text-sky-200/90">
+                {introLanguage === 'bn'
+                  ? 'Space / Click / Touch ধরে রাখুন: কপি · ছেড়ে দিন: থামুন'
+                  : 'Hold Space / Click / Touch to copy · Release to stop'}
+              </p>
+              <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+                <div
+                  role="group"
+                  aria-label="Intro caption language"
+                  className="inline-flex rounded-lg border border-white/10 bg-black/25 p-0.5"
+                >
+                  <button
+                    type="button"
+                    aria-pressed={introLanguage === 'bn'}
+                    onClick={() => setIntroLanguage('bn')}
+                    className={`pointer-events-auto rounded-md px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer ${
+                      introLanguage === 'bn'
+                        ? 'bg-amber-400 text-[#0b0d12]'
+                        : 'text-amber-100/75 hover:text-amber-100'
+                    }`}
+                  >
+                    বাংলা
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={introLanguage === 'en'}
+                    onClick={() => setIntroLanguage('en')}
+                    className={`pointer-events-auto rounded-md px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer ${
+                      introLanguage === 'en'
+                        ? 'bg-amber-400 text-[#0b0d12]'
+                        : 'text-amber-100/75 hover:text-amber-100'
+                    }`}
+                  >
+                    English
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowTutorial(true)}
+                  className="pointer-events-auto rounded-lg border border-sky-400/35 bg-sky-950/70 px-3 py-1.5 text-xs font-bold text-sky-100 hover:border-sky-300 hover:bg-sky-900/80 transition-colors cursor-pointer"
+                >
+                  {introLanguage === 'bn' ? 'সব নিয়ম' : 'Full Guide'}
+                </button>
+              </div>
             </div>
           </div>
         </div>
