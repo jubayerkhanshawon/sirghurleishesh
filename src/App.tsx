@@ -1193,7 +1193,10 @@ export default function App() {
                     hudRefs.current.sirStatusBadge = el;
                   }}
                   data-alert="writing"
-                  className="inline-flex items-center gap-2 rounded-md border border-white/10 bg-[#12151d]/90 px-3 py-1 text-[11px] font-bold tracking-[0.14em] uppercase shadow data-[alert=writing]:border-emerald-500/35 data-[alert=writing]:text-emerald-300 data-[alert=warning]:border-amber-400/60 data-[alert=warning]:text-amber-300 data-[alert=danger]:border-red-500/70 data-[alert=danger]:text-red-400"
+                  role="status"
+                  aria-live="polite"
+                  aria-atomic="true"
+                  className="sir-status-badge inline-flex max-w-[92vw] items-center justify-center gap-2 rounded-md border border-white/10 bg-[#12151d]/95 px-3 py-1 text-center text-[10px] font-bold leading-tight tracking-[0.08em] uppercase shadow sm:text-[11px] sm:tracking-[0.14em] data-[alert=writing]:border-emerald-500/45 data-[alert=writing]:text-emerald-200 data-[alert=warning]:border-amber-400/80 data-[alert=warning]:text-amber-200 data-[alert=danger]:border-red-500 data-[alert=danger]:bg-[#260b10]/98 data-[alert=danger]:text-red-200"
                 >
                   <span
                     ref={(el) => {
@@ -1647,6 +1650,23 @@ export default function App() {
             <p className="text-sm sm:text-base text-amber-100/85 max-w-xl mb-4 leading-relaxed drop-shadow-[0_2px_6px_rgba(0,0,0,0.95)]">
               Walk into the exam hall, copy Jubayer&apos;s khata from Bangla to Higher Math while Sir nods off, survive the 99% calculation trap, and sprint out the door when you hit 100%.
             </p>
+
+            <aside
+              className="phone-player-notice mb-4 max-w-xl rounded-xl border border-sky-400/45 bg-[#0b1822]/95 p-3 text-sky-50 shadow-lg"
+              data-testid="phone-player-notice"
+              aria-label="Phone player quick notice"
+            >
+              <div className="mb-1 flex flex-wrap items-center gap-x-2 text-xs font-black uppercase tracking-wider text-sky-300">
+                <span aria-hidden="true">📱</span>
+                <span>Phone Player Notice</span>
+                <span className="rounded-full border border-emerald-400/40 px-2 py-0.5 text-[9px] text-emerald-300">
+                  Portrait Ready
+                </span>
+              </div>
+              <p className="text-xs leading-relaxed text-amber-50/90">
+                নিচের বোতাম চেপে ধরে কপি করো, Sir সতর্ক হলে ছেড়ে দাও। Noise লাল হলে থামো—ছয়টি subject পেরিয়ে Higher Math-এর 99% trap সামলাতে হবে!
+              </p>
+            </aside>
 
             {/* 6-Subject Selector */}
             <div className="mb-5">

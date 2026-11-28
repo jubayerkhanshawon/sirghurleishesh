@@ -724,8 +724,8 @@ export function ClassroomCanvas({
       if (showFeint && hudRefs.current.feintText) {
         hudRefs.current.feintText.textContent =
           sim.sirPhase === 'SLEEPING' || sim.sirPhase === 'DROWSY_TWITCH'
-            ? 'HA! Bhabso Sir ghumise?! Keep copying!'
-            : 'Sir Fake-Out! Greedy hoileo shesh!';
+            ? 'Sir নড়ার অভিনয় করছে!'
+            : 'Sir-এর fake-out—এবার হাত ছাড়ো!';
       }
 
       // Higher Math 99% -> 82% Slip Trap Warning Banner
@@ -771,23 +771,23 @@ export function ClassroomCanvas({
             hudRefs.current.sirStatusBadge.dataset.alert = 'writing';
             hudRefs.current.sirStatusLabel.textContent =
               sleepDepth === 'drowsy_start'
-                ? 'SIR DOZING OFF... COPY!'
-                : 'SIR DEEP SLEEP · COPY JUBAYER!';
+                ? 'Sir ঝিমোচ্ছে · কপি করো!'
+                : 'Sir গভীর ঘুমে · এখন কপি!';
           } else if (sim.sirPhase === 'DROWSY_TWITCH') {
             hudRefs.current.sirStatusBadge.dataset.alert = 'warning';
             hudRefs.current.sirStatusLabel.textContent =
-              'SIR STIRRING... CAREFUL!';
+              'Sir নড়ছে · সাবধান!';
           } else if (level === 'writing') {
             hudRefs.current.sirStatusBadge.dataset.alert = 'writing';
-            hudRefs.current.sirStatusLabel.textContent = 'SAFE · PEEK AT JUBAYER';
+            hudRefs.current.sirStatusLabel.textContent = 'Sir বোর্ডে লিখছে · কপি নিরাপদ';
           } else if (level === 'warning') {
             hudRefs.current.sirStatusBadge.dataset.alert = 'warning';
             hudRefs.current.sirStatusLabel.textContent = sim.sirStartedSleepingWakeup
-              ? 'WAKING UP · FREEZE!'
-              : 'PAUSE · EYES FRONT!';
+              ? 'Sir জেগে উঠছে · হাত ছাড়ো!'
+              : 'Sir ঘুরছে · হাত ছাড়ো!';
           } else {
             hudRefs.current.sirStatusBadge.dataset.alert = 'danger';
-            hudRefs.current.sirStatusLabel.textContent = 'WATCHING · FREEZE!';
+            hudRefs.current.sirStatusLabel.textContent = 'Sir তাকিয়ে আছে · থামো!';
           }
         }
       }

@@ -35,6 +35,10 @@ textarea {
   display: none;
 }
 
+.phone-player-notice {
+  display: none;
+}
+
 @media (min-width: 640px) {
   .game-hud {
     padding: 1.5rem;
@@ -43,6 +47,10 @@ textarea {
 
 @media (any-pointer: coarse) {
   .touch-hold-control {
+    display: block;
+  }
+
+  .phone-player-notice {
     display: block;
   }
 
