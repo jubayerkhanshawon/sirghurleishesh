@@ -78,7 +78,7 @@ import {
   nextGraphicsQuality,
 } from './game/graphicsQuality';
 
-const COFFEE_INFO_TEXT = '';
+const COFFEE_INFO_TEXT = '01643296147';
 const SUPPORT_NOTE_TEXT = 'Enjoying the exam hall chaos? Sharing the game or sending feedback is always appreciated. ☕';
 
 const hasAutostartParam = () => {
