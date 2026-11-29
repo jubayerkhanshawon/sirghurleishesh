@@ -79,7 +79,7 @@ import {
 } from './game/graphicsQuality';
 
 const COFFEE_INFO_TEXT = '01643296147';
-const SUPPORT_NOTE_TEXT = 'Enjoying the exam hall chaos? Sharing the game or sending feedback is always appreciated. ☕';
+const SUPPORT_NOTE_TEXT = 'Enjoying the exam hall chaos? Optional coffee support via bKash — sharing or feedback is also always welcome. ☕';
 
 const hasAutostartParam = () => {
   if (typeof window === 'undefined') return false;
