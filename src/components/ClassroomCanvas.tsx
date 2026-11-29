@@ -295,23 +295,25 @@ export function ClassroomCanvas({
       }
     })();
 
+    let isConstrainedDevice = false;
     const isLowEndDevice = (() => {
       try {
-        const cores = navigator.hardwareConcurrency ?? 8;
-        const mem = (navigator as unknown as { deviceMemory?: number }).deviceMemory ?? 8;
+        const cores = navigator.hardwareConcurrency ?? 0;
+        const mem = (navigator as unknown as { deviceMemory?: number }).deviceMemory ?? 0;
         const isSmallTouch =
           window.matchMedia?.('(pointer: coarse)').matches &&
           Math.min(window.innerWidth, window.innerHeight) <= 768;
-        return cores <= 4 || mem <= 4 || isSmallTouch;
+        isConstrainedDevice = (cores > 0 && cores <= 4) || (mem > 0 && mem <= 3);
+        return isConstrainedDevice || isSmallTouch;
       } catch {
         return false;
       }
     })();
 
     const maxPixelRatio = isSoftwareGl
-      ? 1
+      ? 0.75
       : isLowEndDevice
-      ? 1.25
+      ? 0.9
       : Math.min(window.devicePixelRatio || 1, 1.75);
 
     const renderer = new THREE.WebGLRenderer({
@@ -319,7 +321,9 @@ export function ClassroomCanvas({
       powerPreference: 'high-performance',
     });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMapping = isLowEndDevice
+      ? THREE.NoToneMapping
+      : THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.15;
     renderer.setPixelRatio(maxPixelRatio);
     renderer.shadowMap.enabled = !isSoftwareGl && !isLowEndDevice;
@@ -345,15 +349,19 @@ export function ClassroomCanvas({
     sceneRefs.updateStudentNames(playerNameRef.current, false);
     sceneRefsRef.current = sceneRefs;
 
-    // Procedural studio environment map on every device
-    const pmremGenerator = new THREE.PMREMGenerator(renderer);
-    const roomEnv = new RoomEnvironment();
-    const envTarget = pmremGenerator.fromScene(roomEnv, 0.04);
-    sceneRefs.scene.environment = envTarget.texture;
-    roomEnv.dispose();
-    pmremGenerator.dispose();
+    // Skip the costly PMREM environment bake on phones; key and hemisphere
+    // lights still provide clear classroom lighting without it.
+    let envTarget: THREE.WebGLRenderTarget | null = null;
+    if (!isLowEndDevice) {
+      const pmremGenerator = new THREE.PMREMGenerator(renderer);
+      const roomEnv = new RoomEnvironment();
+      envTarget = pmremGenerator.fromScene(roomEnv, 0.04);
+      sceneRefs.scene.environment = envTarget.texture;
+      roomEnv.dispose();
+      pmremGenerator.dispose();
+    }
 
-    if (!isSoftwareGl) {
+    if (!isSoftwareGl && !isLowEndDevice) {
       renderer.compile(sceneRefs.scene, camera);
     }
 
@@ -364,7 +372,6 @@ export function ClassroomCanvas({
         camera.aspect = w / h;
         camera.updateProjectionMatrix();
         renderer.setSize(w, h);
-        renderer.setPixelRatio(maxPixelRatio);
       }
     });
     resizeObserver.observe(container);
@@ -389,7 +396,7 @@ export function ClassroomCanvas({
       const sync = gl.fenceSync ? gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0) : null;
       gl.flush();
       if (!sync) {
-        frameId = window.setTimeout(cb, 80);
+        frameId = window.setTimeout(cb, 50);
         return;
       }
       const poll = () => {
@@ -402,7 +409,7 @@ export function ClassroomCanvas({
           frameId = window.setTimeout(poll, 5);
         } else {
           gl.deleteSync(sync);
-          frameId = window.setTimeout(cb, 80);
+          frameId = window.setTimeout(cb, 50);
         }
       };
       frameId = window.setTimeout(poll, 5);
@@ -1463,6 +1470,8 @@ export function ClassroomCanvas({
 
       if (isSoftwareGl) {
         afterDraw(tick);
+      } else if (isLowEndDevice) {
+        frameId = window.setTimeout(tick, 1000 / 30);
       } else {
         frameId = requestAnimationFrame(tick);
       }
@@ -1471,6 +1480,8 @@ export function ClassroomCanvas({
     if (isSoftwareGl) {
       renderer.render(sceneRefs.scene, camera);
       afterDraw(tick);
+    } else if (isLowEndDevice) {
+      frameId = window.setTimeout(tick, 0);
     } else {
       frameId = requestAnimationFrame(tick);
     }
@@ -1481,7 +1492,7 @@ export function ClassroomCanvas({
       clearTimeout(frameId);
       resizeObserver.disconnect();
       sceneRefs.dispose();
-      envTarget.dispose();
+      envTarget?.dispose();
       renderer.dispose();
       if (renderer.domElement.parentNode === container) {
         container.removeChild(renderer.domElement);

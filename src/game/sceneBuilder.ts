@@ -1614,9 +1614,9 @@ function createPaperPlaneRig(
 
 function createConfettiPool(
   scene: THREE.Scene,
-  disposables: Array<{ dispose: () => void }>
+  disposables: Array<{ dispose: () => void }>,
+  count = 140
 ): ConfettiPool {
-  const count = 140;
   const geo = new THREE.PlaneGeometry(0.11, 0.06);
   const mat = new THREE.MeshBasicMaterial({
     color: 0xffffff,
@@ -1705,9 +1705,9 @@ function createConfettiPool(
 
 function createWritingParticlePool(
   deskRoot: THREE.Group,
-  disposables: Array<{ dispose: () => void }>
+  disposables: Array<{ dispose: () => void }>,
+  count = 32
 ): WritingParticlePool {
-  const count = 32;
   const sys = new WritingParticleSystem(count);
   const geo = new THREE.OctahedronGeometry(0.0085, 0);
   const mat = new THREE.MeshBasicMaterial({
@@ -1791,7 +1791,10 @@ export function buildClassroomScene(
   const fog = new THREE.FogExp2(0x0b0e15, 0.065);
   scene.fog = fog;
 
-  const maxAniso = renderer.capabilities.getMaxAnisotropy();
+  const maxAniso = Math.min(
+    renderer.capabilities.getMaxAnisotropy(),
+    isSoftwareGl ? 1 : 8
+  );
   const woodTex = createWoodTexture(maxAniso);
   track(woodTex.map);
   track(woodTex.bumpMap);
@@ -2719,8 +2722,12 @@ export function buildClassroomScene(
     }
   };
 
-  const confetti = createConfettiPool(scene, disposables);
-  const writingParticles = createWritingParticlePool(playerDesk.root, disposables);
+  const confetti = createConfettiPool(scene, disposables, isSoftwareGl ? 56 : 140);
+  const writingParticles = createWritingParticlePool(
+    playerDesk.root,
+    disposables,
+    isSoftwareGl ? 12 : 32
+  );
   const paperPlane = createPaperPlaneRig(disposables);
   scene.add(paperPlane);
 
