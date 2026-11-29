@@ -315,7 +315,7 @@ export function ClassroomCanvas({
     );
 
     const renderer = new THREE.WebGLRenderer({
-      antialias: false,
+      antialias: !isSoftwareGl,
       powerPreference: 'high-performance',
     });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -348,20 +348,8 @@ export function ClassroomCanvas({
     sceneRefs.updateStudentNames(playerNameRef.current, false);
     sceneRefsRef.current = sceneRefs;
 
-    // Skip the costly PMREM environment bake on phones; key and hemisphere
-    // lights still provide clear classroom lighting without it.
-    if (initialQuality !== 'low') {
-      const pmremGenerator = new THREE.PMREMGenerator(renderer);
-      const roomEnv = new RoomEnvironment();
-      environmentTargetRef.current = pmremGenerator.fromScene(roomEnv, 0.04);
-      sceneRefs.scene.environment = environmentTargetRef.current.texture;
-      roomEnv.dispose();
-      pmremGenerator.dispose();
-    }
-
-    if (!isSoftwareGl && initialQuality !== 'low') {
-      renderer.compile(sceneRefs.scene, camera);
-    }
+    // The scene starts with its authored lights immediately. Environment
+    // baking and explicit shader compilation are deferred until after paint.
 
     const resizeObserver = new ResizeObserver((entries) => {
       for (const entry of entries) {
@@ -1558,12 +1546,18 @@ export function ClassroomCanvas({
       environmentTargetRef.current.dispose();
       environmentTargetRef.current = null;
     } else if (graphicsQuality !== 'low' && !environmentTargetRef.current) {
-      const pmremGenerator = new THREE.PMREMGenerator(renderer);
-      const roomEnv = new RoomEnvironment();
-      environmentTargetRef.current = pmremGenerator.fromScene(roomEnv, 0.04);
-      sceneRefs.scene.environment = environmentTargetRef.current.texture;
-      roomEnv.dispose();
-      pmremGenerator.dispose();
+      const warmupTimer = window.setTimeout(() => {
+        const currentRenderer = rendererRef.current;
+        const currentScene = sceneRefsRef.current;
+        if (!currentRenderer || !currentScene || graphicsQualityRef.current === 'low') return;
+        const pmremGenerator = new THREE.PMREMGenerator(currentRenderer);
+        const roomEnv = new RoomEnvironment();
+        environmentTargetRef.current = pmremGenerator.fromScene(roomEnv, 0.04);
+        currentScene.scene.environment = environmentTargetRef.current.texture;
+        roomEnv.dispose();
+        pmremGenerator.dispose();
+      }, 900);
+      return () => window.clearTimeout(warmupTimer);
     }
   }, [graphicsQuality]);
 

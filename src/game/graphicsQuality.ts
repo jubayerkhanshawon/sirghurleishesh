@@ -22,7 +22,7 @@ export const GRAPHICS_QUALITY_PROFILES: Record<
     writingParticleCount: 10,
   },
   medium: {
-    pixelRatioCap: 1.25,
+    pixelRatioCap: 1.5,
     shadows: true,
     shadowMapSize: 768,
     anisotropy: 4,
@@ -30,7 +30,7 @@ export const GRAPHICS_QUALITY_PROFILES: Record<
     writingParticleCount: 20,
   },
   high: {
-    pixelRatioCap: 1.75,
+    pixelRatioCap: 2,
     shadows: true,
     shadowMapSize: 1536,
     anisotropy: 8,

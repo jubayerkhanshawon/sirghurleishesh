@@ -161,14 +161,16 @@ export interface ClassroomSceneRefs {
   dispose: () => void;
 }
 
-function createWoodTexture(maxAnisotropy: number): {
+function createWoodTexture(maxAnisotropy: number, quality: GraphicsQuality): {
   map: THREE.CanvasTexture;
   bumpMap: THREE.CanvasTexture;
 } {
   const c = document.createElement('canvas');
-  c.width = 512;
-  c.height = 512;
+  const scale = quality === 'low' ? 1 : 2;
+  c.width = 512 * scale;
+  c.height = 512 * scale;
   const ctx = c.getContext('2d')!;
+  ctx.scale(scale, scale);
   ctx.fillStyle = '#725037';
   ctx.fillRect(0, 0, 512, 512);
 
@@ -198,9 +200,10 @@ function createWoodTexture(maxAnisotropy: number): {
   map.anisotropy = maxAnisotropy;
 
   const b = document.createElement('canvas');
-  b.width = 256;
-  b.height = 256;
+  b.width = 256 * scale;
+  b.height = 256 * scale;
   const bctx = b.getContext('2d')!;
+  bctx.scale(scale, scale);
   bctx.fillStyle = '#808080';
   bctx.fillRect(0, 0, 256, 256);
   for (let i = 0; i < 90; i++) {
@@ -220,11 +223,13 @@ function createWoodTexture(maxAnisotropy: number): {
   return { map, bumpMap };
 }
 
-function createWallSurfaceTexture(maxAnisotropy: number): THREE.CanvasTexture {
+function createWallSurfaceTexture(maxAnisotropy: number, quality: GraphicsQuality): THREE.CanvasTexture {
   const canvas = document.createElement('canvas');
-  canvas.width = 256;
-  canvas.height = 256;
+  const scale = quality === 'low' ? 1 : 2;
+  canvas.width = 256 * scale;
+  canvas.height = 256 * scale;
   const ctx = canvas.getContext('2d')!;
+  ctx.scale(scale, scale);
   ctx.fillStyle = '#3c464c';
   ctx.fillRect(0, 0, 256, 256);
   for (let i = 0; i < 720; i++) {
@@ -266,6 +271,10 @@ export function drawChalkboardSubject(
   tex: THREE.CanvasTexture,
   subjectIndex = 0
 ): void {
+  const scaleX = tex.image.width / 1024;
+  const scaleY = tex.image.height / 512;
+  ctx.save();
+  ctx.setTransform(scaleX, 0, 0, scaleY, 0, 0);
   const idx = Math.max(0, Math.min(CHALKBOARD_SUBJECT_NAMES.length - 1, subjectIndex));
   const title = CHALKBOARD_SUBJECT_NAMES[idx];
 
@@ -695,15 +704,17 @@ export function drawChalkboardSubject(
   ctx.restore();
 
   tex.needsUpdate = true;
+  ctx.restore();
 }
 
-function createChalkboardTexture(maxAnisotropy: number): {
+function createChalkboardTexture(maxAnisotropy: number, quality: GraphicsQuality): {
   tex: THREE.CanvasTexture;
   ctx: CanvasRenderingContext2D;
 } {
   const c = document.createElement('canvas');
-  c.width = 1024;
-  c.height = 512;
+  const scale = quality === 'low' ? 1 : 2;
+  c.width = 1024 * scale;
+  c.height = 512 * scale;
   const ctx = c.getContext('2d')!;
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -712,11 +723,13 @@ function createChalkboardTexture(maxAnisotropy: number): {
   return { tex, ctx };
 }
 
-function createWallBumpTexture(): THREE.CanvasTexture {
+function createWallBumpTexture(quality: GraphicsQuality): THREE.CanvasTexture {
   const c = document.createElement('canvas');
-  c.width = 256;
-  c.height = 256;
+  const scale = quality === 'low' ? 1 : 2;
+  c.width = 256 * scale;
+  c.height = 256 * scale;
   const ctx = c.getContext('2d')!;
+  ctx.scale(scale, scale);
   ctx.fillStyle = '#808080';
   ctx.fillRect(0, 0, 256, 256);
   for (let i = 0; i < 1200; i++) {
@@ -750,8 +763,10 @@ export function drawNotebookProgress(
   progress: number,
   subjectTitle = 'BANGLA · 1/6'
 ): void {
-  const w = ctx.canvas.width;
-  const h = ctx.canvas.height;
+  const scale = ctx.canvas.width >= 1024 ? ctx.canvas.width / 512 : 1;
+  ctx.setTransform(scale, 0, 0, scale, 0, 0);
+  const w = ctx.canvas.width / scale;
+  const h = ctx.canvas.height / scale;
   const clamped = Math.max(0, Math.min(100, progress));
   const isPageTwo = clamped >= 50 && !subjectTitle.startsWith('JUBAYER');
   const pageProgress = subjectTitle.startsWith('JUBAYER')
@@ -1169,7 +1184,8 @@ function createTeacherRig(
 function createPlayerDeskRig(
   disposables: Array<{ dispose: () => void }>,
   woodTex: { map: THREE.CanvasTexture; bumpMap: THREE.CanvasTexture },
-  maxAnisotropy: number
+  maxAnisotropy: number,
+  quality: GraphicsQuality
 ): PlayerDeskRig {
   const track = <T extends { dispose: () => void }>(item: T): T => {
     disposables.push(item);
@@ -1222,8 +1238,9 @@ function createPlayerDeskRig(
 
   // Notebook / Assignment Paper (dynamic canvas texture)
   const paperCanvas = document.createElement('canvas');
-  paperCanvas.width = 512;
-  paperCanvas.height = 512;
+  const paperSize = quality === 'low' ? 512 : 1024;
+  paperCanvas.width = paperSize;
+  paperCanvas.height = paperSize;
   const paperCtx = paperCanvas.getContext('2d')!;
   const paperTexture = track(new THREE.CanvasTexture(paperCanvas));
   paperTexture.colorSpace = THREE.SRGBColorSpace;
@@ -1956,16 +1973,16 @@ export function buildClassroomScene(
 
   const profile = GRAPHICS_QUALITY_PROFILES[quality];
   const maxAniso = Math.min(renderer.capabilities.getMaxAnisotropy(), profile.anisotropy);
-  const woodTex = createWoodTexture(maxAniso);
+  const woodTex = createWoodTexture(maxAniso, quality);
   track(woodTex.map);
   track(woodTex.bumpMap);
   qualityTextures.push(woodTex.map, woodTex.bumpMap);
 
-  const wallBump = track(createWallBumpTexture());
-  const wallSurfaceTex = track(createWallSurfaceTexture(maxAniso));
+  const wallBump = track(createWallBumpTexture(quality));
+  const wallSurfaceTex = track(createWallSurfaceTexture(maxAniso, quality));
   qualityTextures.push(wallSurfaceTex);
   const contactTex = track(createContactShadowTexture());
-  const boardAsset = createChalkboardTexture(maxAniso);
+  const boardAsset = createChalkboardTexture(maxAniso, quality);
   const boardTex = track(boardAsset.tex);
   qualityTextures.push(boardTex);
   const boardCtx = boardAsset.ctx;
@@ -2363,9 +2380,11 @@ export function buildClassroomScene(
 
   // Wall Clock above right side of chalkboard (ticks with exam timer)
   const clockCanvas = document.createElement('canvas');
-  clockCanvas.width = 256;
-  clockCanvas.height = 256;
+  const clockSize = quality === 'low' ? 256 : 512;
+  clockCanvas.width = clockSize;
+  clockCanvas.height = clockSize;
   const clockCtx = clockCanvas.getContext('2d')!;
+  clockCtx.scale(clockSize / 256, clockSize / 256);
   clockCtx.fillStyle = '#f8fafc';
   clockCtx.beginPath();
   clockCtx.arc(128, 128, 122, 0, Math.PI * 2);
@@ -2438,7 +2457,8 @@ export function buildClassroomScene(
       track(new THREE.PlaneGeometry(0.36, 0.44)),
       track(new THREE.MeshStandardMaterial({ color: n.col, roughness: 0.85 }))
     );
-    note.position.set(n.x, n.y, 0.036);
+    // Keep the papers just above the cork face so they cannot clip into it.
+    note.position.set(n.x, n.y, 0.092);
     note.rotation.z = n.rot;
     noticeGroup.add(note);
   });
@@ -2670,8 +2690,9 @@ export function buildClassroomScene(
 
   // Filled neighbor khata texture (pre-written answers to copy from!)
   const neighborPaperCanvas = document.createElement('canvas');
-  neighborPaperCanvas.width = 256;
-  neighborPaperCanvas.height = 256;
+  const neighborPaperSize = quality === 'low' ? 256 : 512;
+  neighborPaperCanvas.width = neighborPaperSize;
+  neighborPaperCanvas.height = neighborPaperSize;
   const nCtx = neighborPaperCanvas.getContext('2d')!;
   const neighborPaperTex = track(new THREE.CanvasTexture(neighborPaperCanvas));
   qualityTextures.push(neighborPaperTex);
@@ -3028,7 +3049,7 @@ export function buildClassroomScene(
   const teacher = createTeacherRig(disposables, contactTex);
   scene.add(teacher.root);
 
-  const playerDesk = createPlayerDeskRig(disposables, woodTex, maxAniso);
+  const playerDesk = createPlayerDeskRig(disposables, woodTex, maxAniso, quality);
   qualityTextures.push(playerDesk.paperTexture, playerDesk.nameplateTexture);
   scene.add(playerDesk.root);
 

@@ -78,6 +78,9 @@ import {
   nextGraphicsQuality,
 } from './game/graphicsQuality';
 
+const COFFEE_INFO_TEXT = '';
+const SUPPORT_NOTE_TEXT = 'Enjoying the exam hall chaos? Sharing the game or sending feedback is always appreciated. ☕';
+
 const hasAutostartParam = () => {
   if (typeof window === 'undefined') return false;
   return new URLSearchParams(window.location.search).get('autostart') === '1';
@@ -192,6 +195,8 @@ export default function App() {
   const [showLoadout, setShowLoadout] = useState(false);
   const [showTutorial, setShowTutorial] = useState(false);
   const [showBrainWarning, setShowBrainWarning] = useState(false);
+  const [coffeeCardOpen, setCoffeeCardOpen] = useState(false);
+  const [coffeeCopied, setCoffeeCopied] = useState(false);
   const hasSeenBrainWarningRef = useRef(false);
   const [confirmResetStats, setConfirmResetStats] = useState(false);
   const [newlyUnlocked, setNewlyUnlocked] = useState<CosmeticItem[]>([]);
@@ -803,6 +808,47 @@ export default function App() {
   const trapWidthPct = Math.max(5, 100 - currentPaperCfg.trapThreshold);
   const availablePoints = getAvailablePoints(savedStats);
 
+  const handleCopyCoffeeInfo = async () => {
+    let copied = false;
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(COFFEE_INFO_TEXT);
+        copied = true;
+      }
+    } catch {
+      // Fall through to the legacy copy method if clipboard access is blocked.
+    }
+
+    if (!copied) {
+      const tempField = document.createElement('textarea');
+      tempField.value = COFFEE_INFO_TEXT;
+      tempField.setAttribute('aria-hidden', 'true');
+      tempField.setAttribute('readonly', '');
+      Object.assign(tempField.style, {
+        position: 'fixed',
+        left: '-9999px',
+        top: '0',
+        opacity: '0',
+      });
+      document.body.appendChild(tempField);
+      try {
+        tempField.focus();
+        tempField.select();
+        tempField.setSelectionRange(0, tempField.value.length);
+        copied = document.execCommand('copy');
+      } catch {
+        copied = false;
+      } finally {
+        tempField.remove();
+      }
+    }
+
+    if (copied) {
+      setCoffeeCopied(true);
+      window.setTimeout(() => setCoffeeCopied(false), 1400);
+    }
+  };
+
   return (
     <div
       className="relative h-full w-full overflow-hidden select-none bg-[#0b0d12] text-[#f5efe6]"
@@ -831,6 +877,59 @@ export default function App() {
         resetSignal={resetSignal}
         graphicsQuality={graphicsQuality}
       />
+
+      {/* Optional support card; it only opens after a deliberate click. */}
+      <div className="pointer-events-none fixed bottom-[calc(env(safe-area-inset-bottom)+6.5rem)] right-3 z-[80] sm:bottom-5 sm:right-5">
+        {coffeeCardOpen && (
+          <section
+            role="dialog"
+            aria-label="Coffee support note"
+            className="pointer-events-auto absolute bottom-12 right-0 w-[min(19rem,calc(100vw-1.5rem))] rounded-xl border border-amber-400/25 bg-[#11151d]/95 p-3.5 text-left shadow-2xl backdrop-blur-md sm:bottom-12 sm:p-4"
+          >
+            <div className="mb-2 flex items-start justify-between gap-3">
+              <div>
+                <h2 className="text-sm font-extrabold text-amber-100">Coffee break? ☕</h2>
+                <p className="mt-1 text-xs leading-relaxed text-amber-100/70">{SUPPORT_NOTE_TEXT}</p>
+              </div>
+              <button
+                type="button"
+                data-utility-btn="true"
+                aria-label="Close coffee card"
+                onClick={() => setCoffeeCardOpen(false)}
+                className="-mr-1 -mt-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-amber-100/60 hover:bg-white/5 hover:text-amber-100"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+            <div className="mb-2 flex items-center gap-2 rounded-lg border border-white/10 bg-black/25 px-2.5 py-2">
+              <span className="shrink-0 rounded-md border border-amber-300/20 bg-amber-300/10 px-1.5 py-1 text-[9px] font-bold uppercase tracking-wider text-amber-100/65">Support info</span>
+              <span className="min-w-0 break-all font-mono text-[11px] text-amber-100/55">{COFFEE_INFO_TEXT || 'Optional info can be added here.'}</span>
+            </div>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                data-utility-btn="true"
+                onClick={handleCopyCoffeeInfo}
+                className="inline-flex min-h-9 flex-1 items-center justify-center gap-1.5 rounded-lg border border-amber-400/25 bg-amber-500/10 px-3 py-2 text-xs font-bold text-amber-100 hover:bg-amber-500/20"
+              >
+                <Copy className="h-3.5 w-3.5" />
+                {coffeeCopied ? 'Copied' : 'Copy info'}
+              </button>
+              <span className="text-[10px] text-amber-100/45">Optional</span>
+            </div>
+          </section>
+        )}
+        <button
+          type="button"
+          data-utility-btn="true"
+          aria-expanded={coffeeCardOpen}
+          aria-label={coffeeCardOpen ? 'Close coffee card' : 'Open coffee card'}
+          onClick={() => setCoffeeCardOpen((open) => !open)}
+          className="pointer-events-auto inline-flex min-h-9 items-center gap-1.5 rounded-full border border-amber-300/25 bg-[#11151d]/80 px-3 py-1.5 text-[11px] font-semibold text-amber-100/75 shadow-lg backdrop-blur-sm transition-colors hover:border-amber-300/45 hover:text-amber-100"
+        >
+          <span aria-hidden="true">☕</span> Coffee
+        </button>
+      </div>
 
       {/* Crimson Screen Flash Overlay (mutated directly by 60fps loop) */}
       <div
