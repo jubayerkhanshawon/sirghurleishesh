@@ -77,14 +77,41 @@ export interface AtmosphereDust {
   update: (dt: number, quality: GraphicsQuality) => void;
 }
 
+function setClassmatePartTransform(
+  mesh: THREE.InstancedMesh,
+  instance: number,
+  dummy: THREE.Object3D,
+  rootX: number,
+  rootY: number,
+  rootZ: number,
+  rotationY: number,
+  offsetX: number,
+  offsetY: number,
+  offsetZ: number
+): void {
+  const cosY = Math.cos(rotationY);
+  const sinY = Math.sin(rotationY);
+  dummy.position.set(
+    rootX + offsetX * cosY + offsetZ * sinY,
+    rootY + offsetY,
+    rootZ - offsetX * sinY + offsetZ * cosY
+  );
+  dummy.rotation.set(0, rotationY, 0);
+  dummy.scale.set(1, 1, 1);
+  dummy.updateMatrix();
+  mesh.setMatrixAt(instance, dummy.matrix);
+}
+
 export interface ClassmateRig {
   root: THREE.Group;
+  torso: THREE.Mesh;
   headGroup: THREE.Group;
   rightArmPivot: THREE.Group;
   phaseOffset: number;
   seatX: number;
   seatZ: number;
   walkerIndex: number;
+  instanceIndex: number;
 }
 
 export interface JubayerRig {
@@ -128,6 +155,7 @@ export interface ClassroomSceneRefs {
   corridorGlowMat: THREE.MeshStandardMaterial;
   fog: THREE.FogExp2;
   updateStudentNames: (playerName: string, rerollClassmates?: boolean) => void;
+  updateClassmateInstances: (index: number, x: number, y: number, z: number, rotationY: number) => void;
   setGraphicsQuality: (quality: GraphicsQuality) => void;
   dispose: () => void;
 }
@@ -844,6 +872,15 @@ function createTeacherRig(
   torso.castShadow = true;
   bodyGroup.add(torso);
 
+  const shoulderGeo = track(new THREE.BoxGeometry(0.22, 0.2, 0.3));
+  [-1, 1].forEach((side) => {
+    const shoulder = new THREE.Mesh(shoulderGeo, shirtMat);
+    shoulder.position.set(side * 0.23, 1.43, 0.005);
+    shoulder.rotation.z = side * -0.06;
+    shoulder.castShadow = true;
+    bodyGroup.add(shoulder);
+  });
+
   const collarGeo = track(new THREE.BoxGeometry(0.24, 0.12, 0.29));
   const collar = new THREE.Mesh(collarGeo, shirtMat);
   collar.position.set(0, 1.51, 0.01);
@@ -959,10 +996,19 @@ function createTeacherRig(
   sleeveRight.castShadow = true;
   rightArmPivot.add(sleeveRight);
 
+  const cuffGeo = track(new THREE.BoxGeometry(0.115, 0.055, 0.115));
+  const rightCuff = new THREE.Mesh(cuffGeo, shirtMat);
+  rightCuff.position.set(0, -0.29, -0.09);
+  rightArmPivot.add(rightCuff);
+
   const forearmRight = new THREE.Mesh(track(new THREE.BoxGeometry(0.1, 0.3, 0.1)), skinMat);
   forearmRight.position.set(0, -0.26, -0.2);
   forearmRight.rotation.x = Math.PI * 0.42;
   rightArmPivot.add(forearmRight);
+
+  const writingHand = new THREE.Mesh(track(new THREE.BoxGeometry(0.09, 0.075, 0.105)), skinMat);
+  writingHand.position.set(0, -0.31, -0.34);
+  rightArmPivot.add(writingHand);
 
   const chalk = new THREE.Mesh(track(new THREE.CylinderGeometry(0.015, 0.015, 0.1, 8)), chalkMat);
   chalk.rotation.x = Math.PI / 2;
@@ -978,6 +1024,10 @@ function createTeacherRig(
   sleeveLeft.position.set(0, -0.15, 0);
   sleeveLeft.castShadow = true;
   leftArmPivot.add(sleeveLeft);
+
+  const leftCuff = new THREE.Mesh(cuffGeo, shirtMat);
+  leftCuff.position.set(0, -0.29, -0.03);
+  leftArmPivot.add(leftCuff);
 
   const handLeft = new THREE.Mesh(track(new THREE.BoxGeometry(0.09, 0.14, 0.09)), skinMat);
   handLeft.position.set(0, -0.36, 0);
@@ -2506,6 +2556,12 @@ export function buildClassroomScene(
   const chairSeatGeo = track(new THREE.BoxGeometry(0.46, 0.05, 0.44));
   const chairMat = track(new THREE.MeshStandardMaterial({ color: 0x252a34, roughness: 0.55, metalness: 0.35 }));
   const chairInst = new THREE.InstancedMesh(chairSeatGeo, chairMat, deskPositions.length);
+  const chairBackGeo = track(new THREE.BoxGeometry(0.46, 0.34, 0.045));
+  const chairBackInst = new THREE.InstancedMesh(chairBackGeo, chairMat, deskPositions.length);
+  const chairUprightGeo = track(new THREE.CylinderGeometry(0.018, 0.018, 0.4, 6));
+  const chairUprightInst = new THREE.InstancedMesh(chairUprightGeo, chairMat, deskPositions.length * 2);
+  const deskApronGeo = track(new THREE.BoxGeometry(1.02, 0.08, 0.055));
+  const deskApronInst = new THREE.InstancedMesh(deskApronGeo, otherDeskMat, deskPositions.length * 2);
 
   const dummy = new THREE.Object3D();
   deskPositions.forEach(({ x: dx, z: dz }, idx) => {
@@ -2517,12 +2573,35 @@ export function buildClassroomScene(
     dummy.position.set(dx, 0.44, dz + 0.46);
     dummy.updateMatrix();
     chairInst.setMatrixAt(idx, dummy.matrix);
+
+    dummy.position.set(dx, 0.69, dz + 0.67);
+    dummy.updateMatrix();
+    chairBackInst.setMatrixAt(idx, dummy.matrix);
+
+    dummy.position.set(dx, 0.68, dz - 0.27);
+    dummy.updateMatrix();
+    deskApronInst.setMatrixAt(idx * 2, dummy.matrix);
+    dummy.position.z = dz + 0.27;
+    dummy.updateMatrix();
+    deskApronInst.setMatrixAt(idx * 2 + 1, dummy.matrix);
+
+    [-0.19, 0.19].forEach((side, sideIndex) => {
+      dummy.position.set(dx + side, 0.64, dz + 0.65);
+      dummy.updateMatrix();
+      chairUprightInst.setMatrixAt(idx * 2 + sideIndex, dummy.matrix);
+    });
   });
   otherDeskInst.instanceMatrix.needsUpdate = true;
   chairInst.instanceMatrix.needsUpdate = true;
+  chairBackInst.instanceMatrix.needsUpdate = true;
+  chairUprightInst.instanceMatrix.needsUpdate = true;
+  deskApronInst.instanceMatrix.needsUpdate = true;
   otherDeskInst.computeBoundingSphere();
   chairInst.computeBoundingSphere();
-  scene.add(otherDeskInst, chairInst);
+  otherDeskInst.castShadow = true;
+  chairBackInst.castShadow = true;
+  deskApronInst.castShadow = true;
+  scene.add(otherDeskInst, chairInst, chairBackInst, chairUprightInst, deskApronInst);
 
   // Desk legs for surrounding desks
   const otherLegGeo = track(new THREE.CylinderGeometry(0.02, 0.02, 0.74, 8));
@@ -2564,13 +2643,58 @@ export function buildClassroomScene(
   const stuKhataGeo = track(new THREE.BoxGeometry(0.38, 0.015, 0.48));
   const stuKhataMat = track(new THREE.MeshStandardMaterial({ map: neighborPaperTex, roughness: 0.88 }));
   const topperGlassesMat = track(new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.2, metalness: 0.85 }));
+  const studentPantsMat = track(new THREE.MeshStandardMaterial({ color: 0x252a34, roughness: 0.82 }));
+  const studentShoeMat = track(new THREE.MeshStandardMaterial({ color: 0x15171c, roughness: 0.42, metalness: 0.08 }));
+  const studentCollarMat = track(new THREE.MeshStandardMaterial({ color: 0xe7e3d9, roughness: 0.76 }));
+  const studentThighGeo = track(new THREE.BoxGeometry(0.15, 0.14, 0.42));
+  const studentKneeGeo = track(new THREE.BoxGeometry(0.145, 0.13, 0.16));
+  const studentLowerLegGeo = track(new THREE.BoxGeometry(0.13, 0.31, 0.14));
+  const studentShoeGeo = track(new THREE.BoxGeometry(0.16, 0.085, 0.26));
+  const studentCollarGeo = track(new THREE.BoxGeometry(0.2, 0.055, 0.24));
+  const studentHandGeo = track(new THREE.SphereGeometry(0.045, 8, 6));
+  const nonTopperCount = deskPositions.filter((d) => !d.isTopper).length;
+  const studentThighsInst = new THREE.InstancedMesh(studentThighGeo, studentPantsMat, nonTopperCount * 2);
+  const studentKneesInst = new THREE.InstancedMesh(studentKneeGeo, studentPantsMat, nonTopperCount * 2);
+  const studentLowerLegsInst = new THREE.InstancedMesh(studentLowerLegGeo, studentPantsMat, nonTopperCount * 2);
+  const studentShoesInst = new THREE.InstancedMesh(studentShoeGeo, studentShoeMat, nonTopperCount * 2);
+  const studentCollarsInst = new THREE.InstancedMesh(studentCollarGeo, studentCollarMat, nonTopperCount);
+  const studentHandsInst = new THREE.InstancedMesh(studentHandGeo, stuSkinMat, nonTopperCount * 2);
+  const studentBodyInstances = [
+    studentThighsInst,
+    studentKneesInst,
+    studentLowerLegsInst,
+    studentShoesInst,
+    studentCollarsInst,
+    studentHandsInst,
+  ];
+  studentBodyInstances.forEach((mesh) => {
+    mesh.frustumCulled = false;
+    mesh.castShadow = !isSoftwareGl && profile.shadows;
+    mesh.receiveShadow = true;
+  });
 
   const jubayerNotebookTarget = new THREE.Vector3(-0.78, 0.795, 0.62);
   let jubayerRig: JubayerRig | null = null;
+  const studentBodyDummy = new THREE.Object3D();
+  const updateClassmateInstances = (index: number, x: number, y: number, z: number, rotationY: number) => {
+    if (index < 0 || index >= nonTopperCount) return;
+    for (let side = 0; side < 2; side++) {
+      const sideX = side === 0 ? -0.12 : 0.12;
+      const instance = index * 2 + side;
+      setClassmatePartTransform(studentThighsInst, instance, studentBodyDummy, x, y, z, rotationY, sideX, 0.48, -0.22);
+      setClassmatePartTransform(studentKneesInst, instance, studentBodyDummy, x, y, z, rotationY, sideX, 0.42, -0.42);
+      setClassmatePartTransform(studentLowerLegsInst, instance, studentBodyDummy, x, y, z, rotationY, sideX, 0.22, -0.39);
+      setClassmatePartTransform(studentShoesInst, instance, studentBodyDummy, x, y, z, rotationY, sideX, 0.055, -0.39);
+      setClassmatePartTransform(studentHandsInst, instance, studentBodyDummy, x, y, z, rotationY, side === 0 ? -0.2 : 0.2, 0.79, -0.28);
+    }
+    setClassmatePartTransform(studentCollarsInst, index, studentBodyDummy, x, y, z, rotationY, 0, 0.98, -0.06);
+    for (let meshIndex = 0; meshIndex < studentBodyInstances.length; meshIndex++) {
+      studentBodyInstances[meshIndex].instanceMatrix.needsUpdate = true;
+    }
+  };
 
   const nameplateBaseGeo = track(new THREE.BoxGeometry(0.32, 0.018, 0.09));
   const nameplateFaceGeo = track(new THREE.BoxGeometry(0.3, 0.11, 0.02));
-  const nonTopperCount = deskPositions.filter((d) => !d.isTopper).length;
   const randomMaleNames = pickRandomMaleNames(nonTopperCount, ['JUBAYER']);
   let maleNameCursor = 0;
 
@@ -2625,6 +2749,7 @@ export function buildClassroomScene(
   };
 
   const classmates: ClassmateRig[] = [];
+  let classmateInstanceCursor = 0;
   deskPositions.forEach(({ x: dx, z: dz, shirt, hair, isTopper }, idx) => {
     const stuGroup = new THREE.Group();
     stuGroup.position.set(dx, 0, dz + 0.46);
@@ -2680,19 +2805,19 @@ export function buildClassroomScene(
       collar.position.set(0, 0.98, -0.02);
       stuGroup.add(collar);
 
-      // Seated thighs & backrest
-      const thighGeo = track(new THREE.BoxGeometry(0.14, 0.12, 0.36));
+      // Complete seated legs: forward thighs, bent knees, lower legs, grounded shoes.
       [-0.12, 0.12].forEach((lx) => {
-        const thigh = new THREE.Mesh(thighGeo, jubayerTrouserMat);
-        thigh.position.set(lx, 0.5, -0.12);
-        stuGroup.add(thigh);
+        const thigh = new THREE.Mesh(studentThighGeo, jubayerTrouserMat);
+        thigh.position.set(lx, 0.48, -0.22);
+        const knee = new THREE.Mesh(studentKneeGeo, jubayerTrouserMat);
+        knee.position.set(lx, 0.42, -0.42);
+        const lowerLeg = new THREE.Mesh(studentLowerLegGeo, jubayerTrouserMat);
+        lowerLeg.position.set(lx, 0.22, -0.39);
+        const shoe = new THREE.Mesh(studentShoeGeo, studentShoeMat);
+        shoe.position.set(lx, 0.055, -0.39);
+        thigh.castShadow = lowerLeg.castShadow = shoe.castShadow = true;
+        stuGroup.add(thigh, knee, lowerLeg, shoe);
       });
-      const chairBack = new THREE.Mesh(
-        track(new THREE.BoxGeometry(0.44, 0.38, 0.045)),
-        chairMat
-      );
-      chairBack.position.set(0, 0.74, 0.21);
-      stuGroup.add(chairBack);
 
       // Topper glasses (front rims + side temples visible in 3/4 view) + head angled toward his open notebook
       headGroup.rotation.y = -0.26;
@@ -2836,16 +2961,23 @@ export function buildClassroomScene(
 
     const walkerMap: Record<number, number> = { 2: 0, 5: 1, 7: 2 };
     scene.add(stuGroup);
+    const instanceIndex = classmateInstanceCursor++;
+    updateClassmateInstances(instanceIndex, dx, 0, dz + 0.46, 0);
     classmates.push({
       root: stuGroup,
+      torso,
       headGroup,
       rightArmPivot,
       phaseOffset: idx * 1.37,
       seatX: dx,
       seatZ: dz + 0.46,
       walkerIndex: walkerMap[idx] ?? -1,
+      instanceIndex,
     });
   });
+  for (let i = 0; i < studentBodyInstances.length; i++) {
+    scene.add(studentBodyInstances[i]);
+  }
 
   // Teacher & Player Desk Hero Rigs
   const teacher = createTeacherRig(disposables, contactTex);
@@ -2930,6 +3062,12 @@ export function buildClassroomScene(
       material.roughness = THREE.MathUtils.clamp(original.roughness * roughnessScale, 0.08, 1);
       material.envMapIntensity = original.envMapIntensity * (nextQuality === 'high' ? 1.3 : nextQuality === 'medium' ? 1.08 : 0.8);
     }
+    for (let meshIndex = 0; meshIndex < studentBodyInstances.length; meshIndex++) {
+      studentBodyInstances[meshIndex].castShadow = !isSoftwareGl && nextProfile.shadows;
+    }
+    otherDeskInst.castShadow = !isSoftwareGl && nextProfile.shadows;
+    chairBackInst.castShadow = !isSoftwareGl && nextProfile.shadows;
+    deskApronInst.castShadow = !isSoftwareGl && nextProfile.shadows;
     keyLight.castShadow = !isSoftwareGl && nextProfile.shadows;
     keyLight.shadow.map?.dispose();
     keyLight.shadow.map = null;
@@ -2984,6 +3122,7 @@ export function buildClassroomScene(
     corridorGlowMat,
     fog,
     updateStudentNames,
+    updateClassmateInstances,
     setGraphicsQuality,
     dispose,
   };

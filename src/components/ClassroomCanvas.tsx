@@ -812,6 +812,8 @@ export function ClassroomCanvas({
       teacher.faceTargetWorld.set(0.35, 1.81, sim.sirZ);
 
       const t = animTime;
+      const sirIsSleeping = sim.sirPhase === 'SLEEPING';
+      teacher.bodyGroup.scale.y = 1 + Math.sin(t * (sirIsSleeping ? 1.7 : 2.35)) * (sirIsSleeping ? 0.007 : 0.003);
       if (sim.status === 'title') {
         // Gentle writing idle animation on Title screen
         teacher.bodyGroup.rotation.y = 0;
@@ -1209,6 +1211,13 @@ export function ClassroomCanvas({
           const pose = computeIntroClassmatePose(cm.walkerIndex, introProgress01);
           cm.root.position.set(pose.x, pose.y, pose.z);
           cm.root.rotation.y = pose.rotY;
+          sceneRefs.updateClassmateInstances(
+            cm.instanceIndex,
+            pose.x,
+            pose.y,
+            pose.z,
+            pose.rotY
+          );
           if (pose.isWalking) {
             cm.rightArmPivot.rotation.x = Math.sin(pose.walkPhase) * 0.45;
             cm.rightArmPivot.rotation.z = 0;
@@ -1222,6 +1231,8 @@ export function ClassroomCanvas({
 
         if (graphicsQualityRef.current === 'low' || isSoftwareGl) {
           // Preserve the intro's walking students, but skip idle scribble motion.
+          cm.torso.scale.y = 1;
+          cm.root.rotation.z = 0;
           continue;
         }
 
@@ -1234,6 +1245,10 @@ export function ClassroomCanvas({
           cm.rightArmPivot.rotation.z = THREE.MathUtils.damp(cm.rightArmPivot.rotation.z, 0, 10, dt);
           cm.headGroup.rotation.x = THREE.MathUtils.damp(cm.headGroup.rotation.x, 0.12, 8, dt);
         }
+        cm.torso.scale.y = 1 + Math.sin(t * 2 + cm.phaseOffset) * 0.006;
+        cm.root.rotation.z = sim.status === 'intro'
+          ? 0
+          : Math.sin(t * 1.35 + cm.phaseOffset) * 0.005;
       }
 
       // Keep Jubayer writing continuously in his notebook across the exam
