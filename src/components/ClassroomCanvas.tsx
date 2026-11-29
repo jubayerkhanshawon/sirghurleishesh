@@ -46,6 +46,10 @@ import {
 import { computeJubayerWritingPose } from '../game/jubayerPose';
 import { JubayerPageFlipController } from '../game/jubayerNotebook';
 import type { IntroLanguage } from '../game/introAndEscape';
+import {
+  GRAPHICS_QUALITY_PROFILES,
+  GraphicsQuality,
+} from '../game/graphicsQuality';
 
 export interface HudLiveRefs {
   progressFill: HTMLDivElement | null;
@@ -115,6 +119,7 @@ interface ClassroomCanvasProps {
   onStatusChange: (snapshot: SnapshotStats) => void;
   onStatsTick: (bestProgress: number, fails: number) => void;
   resetSignal: number;
+  graphicsQuality: GraphicsQuality;
 }
 
 const _camTargetPos = new THREE.Vector3();
@@ -146,8 +151,14 @@ export function ClassroomCanvas({
   onStatusChange,
   onStatsTick,
   resetSignal,
+  graphicsQuality,
 }: ClassroomCanvasProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
+  const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
+  const isSoftwareGlRef = useRef(false);
+  const graphicsQualityRef = useRef(graphicsQuality);
+  graphicsQualityRef.current = graphicsQuality;
+  const environmentTargetRef = useRef<THREE.WebGLRenderTarget | null>(null);
   const sceneRefsRef = useRef<ReturnType<typeof buildClassroomScene> | null>(null);
   const sweatSystemRef = useRef(new SweatDropletSystem());
   const distractionSchedulerRef = useRef(new DistractionScheduler());
@@ -295,38 +306,25 @@ export function ClassroomCanvas({
       }
     })();
 
-    let isConstrainedDevice = false;
-    const isLowEndDevice = (() => {
-      try {
-        const cores = navigator.hardwareConcurrency ?? 0;
-        const mem = (navigator as unknown as { deviceMemory?: number }).deviceMemory ?? 0;
-        const isSmallTouch =
-          window.matchMedia?.('(pointer: coarse)').matches &&
-          Math.min(window.innerWidth, window.innerHeight) <= 768;
-        isConstrainedDevice = (cores > 0 && cores <= 4) || (mem > 0 && mem <= 3);
-        return isConstrainedDevice || isSmallTouch;
-      } catch {
-        return false;
-      }
-    })();
-
-    const maxPixelRatio = isSoftwareGl
-      ? 0.75
-      : isLowEndDevice
-      ? 0.9
-      : Math.min(window.devicePixelRatio || 1, 1.75);
+    isSoftwareGlRef.current = isSoftwareGl;
+    const initialQuality = graphicsQualityRef.current;
+    const profile = GRAPHICS_QUALITY_PROFILES[initialQuality];
+    const maxPixelRatio = Math.min(
+      window.devicePixelRatio || 1,
+      isSoftwareGl ? Math.min(profile.pixelRatioCap, 0.75) : profile.pixelRatioCap
+    );
 
     const renderer = new THREE.WebGLRenderer({
-      antialias: !isSoftwareGl && !isLowEndDevice,
+      antialias: false,
       powerPreference: 'high-performance',
     });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
-    renderer.toneMapping = isLowEndDevice
+    renderer.toneMapping = initialQuality === 'low'
       ? THREE.NoToneMapping
       : THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.15;
     renderer.setPixelRatio(maxPixelRatio);
-    renderer.shadowMap.enabled = !isSoftwareGl && !isLowEndDevice;
+    renderer.shadowMap.enabled = !isSoftwareGl && profile.shadows;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
     const rect = container.getBoundingClientRect();
@@ -338,30 +336,30 @@ export function ClassroomCanvas({
     renderer.domElement.style.height = '100%';
     renderer.domElement.setAttribute('data-testid', 'classroom-canvas');
     container.appendChild(renderer.domElement);
+    rendererRef.current = renderer;
 
     const camera = new THREE.PerspectiveCamera(64, initW / initH, 0.08, 45);
     camera.position.set(0, 1.44, 2.26);
     _currentLook.set(0.1, 1.06, -3.2);
     camera.lookAt(_currentLook);
 
-    const sceneRefs = buildClassroomScene(renderer, isSoftwareGl || isLowEndDevice);
+    const sceneRefs = buildClassroomScene(renderer, isSoftwareGl, initialQuality);
     applyDeskCosmetics(sceneRefs.playerDesk, equippedCosmeticsRef.current);
     sceneRefs.updateStudentNames(playerNameRef.current, false);
     sceneRefsRef.current = sceneRefs;
 
     // Skip the costly PMREM environment bake on phones; key and hemisphere
     // lights still provide clear classroom lighting without it.
-    let envTarget: THREE.WebGLRenderTarget | null = null;
-    if (!isLowEndDevice) {
+    if (initialQuality !== 'low') {
       const pmremGenerator = new THREE.PMREMGenerator(renderer);
       const roomEnv = new RoomEnvironment();
-      envTarget = pmremGenerator.fromScene(roomEnv, 0.04);
-      sceneRefs.scene.environment = envTarget.texture;
+      environmentTargetRef.current = pmremGenerator.fromScene(roomEnv, 0.04);
+      sceneRefs.scene.environment = environmentTargetRef.current.texture;
       roomEnv.dispose();
       pmremGenerator.dispose();
     }
 
-    if (!isSoftwareGl && !isLowEndDevice) {
+    if (!isSoftwareGl && initialQuality !== 'low') {
       renderer.compile(sceneRefs.scene, camera);
     }
 
@@ -1470,7 +1468,7 @@ export function ClassroomCanvas({
 
       if (isSoftwareGl) {
         afterDraw(tick);
-      } else if (isLowEndDevice) {
+      } else if (graphicsQualityRef.current === 'low') {
         frameId = window.setTimeout(tick, 1000 / 30);
       } else {
         frameId = requestAnimationFrame(tick);
@@ -1480,7 +1478,7 @@ export function ClassroomCanvas({
     if (isSoftwareGl) {
       renderer.render(sceneRefs.scene, camera);
       afterDraw(tick);
-    } else if (isLowEndDevice) {
+    } else if (graphicsQualityRef.current === 'low') {
       frameId = window.setTimeout(tick, 0);
     } else {
       frameId = requestAnimationFrame(tick);
@@ -1492,14 +1490,53 @@ export function ClassroomCanvas({
       clearTimeout(frameId);
       resizeObserver.disconnect();
       sceneRefs.dispose();
-      envTarget?.dispose();
+      environmentTargetRef.current?.dispose();
+      environmentTargetRef.current = null;
       renderer.dispose();
       if (renderer.domElement.parentNode === container) {
         container.removeChild(renderer.domElement);
       }
       sceneRefsRef.current = null;
+      rendererRef.current = null;
+      isSoftwareGlRef.current = false;
     };
   }, [simRef, holdingWriteRef, hudRefs, audioRef]);
+
+  useEffect(() => {
+    const renderer = rendererRef.current;
+    const sceneRefs = sceneRefsRef.current;
+    const container = mountRef.current;
+    if (!renderer || !sceneRefs || !container) return;
+
+    const profile = GRAPHICS_QUALITY_PROFILES[graphicsQuality];
+    const pixelRatio = Math.min(
+      window.devicePixelRatio || 1,
+      isSoftwareGlRef.current
+        ? Math.min(profile.pixelRatioCap, 0.75)
+        : profile.pixelRatioCap
+    );
+    renderer.setPixelRatio(pixelRatio);
+    const rect = container.getBoundingClientRect();
+    renderer.setSize(Math.max(1, rect.width), Math.max(1, rect.height));
+    renderer.shadowMap.enabled = !isSoftwareGlRef.current && profile.shadows;
+    renderer.toneMapping = graphicsQuality === 'low'
+      ? THREE.NoToneMapping
+      : THREE.ACESFilmicToneMapping;
+    sceneRefs.setGraphicsQuality(graphicsQuality);
+
+    if (graphicsQuality === 'low' && environmentTargetRef.current) {
+      sceneRefs.scene.environment = null;
+      environmentTargetRef.current.dispose();
+      environmentTargetRef.current = null;
+    } else if (graphicsQuality !== 'low' && !environmentTargetRef.current) {
+      const pmremGenerator = new THREE.PMREMGenerator(renderer);
+      const roomEnv = new RoomEnvironment();
+      environmentTargetRef.current = pmremGenerator.fromScene(roomEnv, 0.04);
+      sceneRefs.scene.environment = environmentTargetRef.current.texture;
+      roomEnv.dispose();
+      pmremGenerator.dispose();
+    }
+  }, [graphicsQuality]);
 
   return (
     <div

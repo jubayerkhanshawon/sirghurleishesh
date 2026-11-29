@@ -70,6 +70,13 @@ import {
   sanitizeStudentName,
 } from './game/studentNames';
 import type { IntroLanguage } from './game/introAndEscape';
+import {
+  detectInitialGraphicsQuality,
+  GRAPHICS_QUALITY_STORAGE_KEY,
+  GraphicsQuality,
+  isGraphicsQuality,
+  nextGraphicsQuality,
+} from './game/graphicsQuality';
 
 const hasAutostartParam = () => {
   if (typeof window === 'undefined') return false;
@@ -81,6 +88,24 @@ const getAutostartNameParam = () => {
   return sanitizeStudentName(
     new URLSearchParams(window.location.search).get('name') ?? ''
   );
+};
+
+const getInitialGraphicsQuality = (): GraphicsQuality => {
+  try {
+    const savedQuality = localStorage.getItem(GRAPHICS_QUALITY_STORAGE_KEY);
+    if (isGraphicsQuality(savedQuality)) return savedQuality;
+
+    return detectInitialGraphicsQuality({
+      cores: navigator.hardwareConcurrency,
+      memory: (navigator as Navigator & { deviceMemory?: number }).deviceMemory,
+      pixelRatio: window.devicePixelRatio,
+      smallTouchScreen:
+        window.matchMedia?.('(pointer: coarse)').matches &&
+        Math.min(window.innerWidth, window.innerHeight) <= 768,
+    });
+  } catch {
+    return 'medium';
+  }
 };
 
 export default function App() {
@@ -159,6 +184,9 @@ export default function App() {
     savedStats.highestFailedProgress
   );
   const [isMuted, setIsMuted] = useState(false);
+  const [graphicsQuality, setGraphicsQuality] = useState<GraphicsQuality>(
+    getInitialGraphicsQuality
+  );
   const [introLanguage, setIntroLanguage] = useState<IntroLanguage>('bn');
   const [resetSignal, setResetSignal] = useState(0);
   const [showLoadout, setShowLoadout] = useState(false);
@@ -387,6 +415,16 @@ export default function App() {
       audioRef.current.unlock();
     }
   }, []);
+
+  const cycleGraphicsMode = useCallback(() => {
+    const nextQuality = nextGraphicsQuality(graphicsQuality);
+    setGraphicsQuality(nextQuality);
+    try {
+      localStorage.setItem(GRAPHICS_QUALITY_STORAGE_KEY, nextQuality);
+    } catch {
+      // The current session can still use the selected mode if storage is unavailable.
+    }
+  }, [graphicsQuality]);
 
   const handleStatusChange = useCallback((nextSnap: SnapshotStats) => {
     holdingWriteRef.current = false;
@@ -791,6 +829,7 @@ export default function App() {
         onStatusChange={handleStatusChange}
         onStatsTick={handleStatsTick}
         resetSignal={resetSignal}
+        graphicsQuality={graphicsQuality}
       />
 
       {/* Crimson Screen Flash Overlay (mutated directly by 60fps loop) */}
@@ -1013,6 +1052,19 @@ export default function App() {
                   ) : (
                     <Volume2 className="w-4 h-4" />
                   )}
+                </button>
+                <button
+                  type="button"
+                  data-utility-btn="true"
+                  aria-label={`Graphics quality: ${graphicsQuality}. Change quality`}
+                  title="Change Graphics Quality"
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    cycleGraphicsMode();
+                  }}
+                  className="gfx-quality-button flex h-10 min-w-10 items-center justify-center rounded-lg border border-sky-400/30 bg-[#12151d]/90 px-1.5 text-[9px] font-black tracking-wide text-sky-200 hover:border-sky-300 hover:text-sky-100 transition-colors cursor-pointer"
+                >
+                  GFX {graphicsQuality === 'medium' ? 'MED' : graphicsQuality.toUpperCase()}
                 </button>
                 <button
                   type="button"
@@ -2040,6 +2092,15 @@ export default function App() {
               Paper #{activePaperNumber} · {currentPaperCfg.stageName}
             </p>
             <div className="flex flex-col gap-2.5">
+              <button
+                type="button"
+                data-utility-btn="true"
+                aria-label={`Graphics quality: ${graphicsQuality}. Change quality`}
+                onClick={cycleGraphicsMode}
+                className="w-full rounded-lg border border-sky-400/30 bg-sky-950/30 py-2.5 text-sky-200 font-bold uppercase tracking-wider text-xs cursor-pointer hover:border-sky-300"
+              >
+                Graphics Quality: {graphicsQuality === 'medium' ? 'Medium' : graphicsQuality}
+              </button>
               <button
                 type="button"
                 onClick={togglePause}

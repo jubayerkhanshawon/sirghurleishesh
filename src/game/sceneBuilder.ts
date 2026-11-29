@@ -7,6 +7,10 @@ import {
   PEN_STYLES,
 } from './cosmetics';
 import { pickRandomMaleNames, sanitizeStudentName } from './studentNames';
+import {
+  GRAPHICS_QUALITY_PROFILES,
+  GraphicsQuality,
+} from './graphicsQuality';
 
 export interface TeacherRig {
   root: THREE.Group;
@@ -52,6 +56,7 @@ export interface ConfettiPool {
   update: (dt: number) => void;
   burst: () => void;
   reset: () => void;
+  setCount: (count: number) => void;
 }
 
 export interface WritingParticlePool {
@@ -65,6 +70,7 @@ export interface WritingParticlePool {
     originZ: number
   ) => void;
   reset: () => void;
+  setCount: (count: number) => void;
 }
 
 export interface ClassmateRig {
@@ -117,6 +123,7 @@ export interface ClassroomSceneRefs {
   corridorGlowMat: THREE.MeshStandardMaterial;
   fog: THREE.FogExp2;
   updateStudentNames: (playerName: string, rerollClassmates?: boolean) => void;
+  setGraphicsQuality: (quality: GraphicsQuality) => void;
   dispose: () => void;
 }
 
@@ -783,7 +790,6 @@ function createTeacherRig(
     disposables.push(item);
     return item;
   };
-
   // Materials with varied roughness/metalness
   const shoeMat = track(new THREE.MeshStandardMaterial({ color: 0x161414, roughness: 0.32, metalness: 0.15 }));
   const trouserMat = track(new THREE.MeshStandardMaterial({ color: 0x22252d, roughness: 0.85, metalness: 0.04 }));
@@ -1649,11 +1655,12 @@ function createConfettiPool(
 
   const dummy = new THREE.Object3D();
   let active = false;
+  let activeCount = count;
 
   const burst = () => {
     active = true;
     mesh.visible = true;
-    for (let i = 0; i < count; i++) {
+    for (let i = 0; i < activeCount; i++) {
       px[i] = (Math.random() - 0.5) * 4.5;
       py[i] = 1.6 + Math.random() * 1.4;
       pz[i] = -1.5 + Math.random() * 4.0;
@@ -1671,9 +1678,15 @@ function createConfettiPool(
     mesh.visible = false;
   };
 
+  const setCount = (nextCount: number) => {
+    activeCount = Math.max(0, Math.min(count, Math.floor(nextCount)));
+    mesh.count = activeCount;
+    if (activeCount === 0) reset();
+  };
+
   const update = (dt: number) => {
     if (!active) return;
-    for (let i = 0; i < count; i++) {
+    for (let i = 0; i < activeCount; i++) {
       vy[i] -= 4.2 * dt;
       px[i] += vx[i] * dt;
       py[i] += vy[i] * dt;
@@ -1699,6 +1712,7 @@ function createConfettiPool(
     },
     burst,
     reset,
+    setCount,
     update,
   };
 }
@@ -1709,6 +1723,7 @@ function createWritingParticlePool(
   count = 32
 ): WritingParticlePool {
   const sys = new WritingParticleSystem(count);
+  let activeCount = count;
   const geo = new THREE.OctahedronGeometry(0.0085, 0);
   const mat = new THREE.MeshBasicMaterial({
     color: 0xffffff,
@@ -1737,6 +1752,13 @@ function createWritingParticlePool(
     mesh.visible = false;
   };
 
+  const setCount = (nextCount: number) => {
+    activeCount = Math.max(0, Math.min(count, Math.floor(nextCount)));
+    sys.setActiveCount(activeCount);
+    mesh.count = activeCount;
+    reset();
+  };
+
   const update = (
     dt: number,
     isWriting: boolean,
@@ -1750,7 +1772,7 @@ function createWritingParticlePool(
       return;
     }
     mesh.visible = true;
-    for (let i = 0; i < count; i++) {
+    for (let i = 0; i < activeCount; i++) {
       const s = sys.getNormalizedScale(i);
       if (s <= 0.001) {
         dummy.scale.set(0, 0, 0);
@@ -1772,18 +1794,21 @@ function createWritingParticlePool(
     },
     update,
     reset,
+    setCount,
   };
 }
 
 export function buildClassroomScene(
   renderer: THREE.WebGLRenderer,
-  isSoftwareGl: boolean
+  isSoftwareGl: boolean,
+  quality: GraphicsQuality
 ): ClassroomSceneRefs {
   const disposables: Array<{ dispose: () => void }> = [];
   const track = <T extends { dispose: () => void }>(item: T): T => {
     disposables.push(item);
     return item;
   };
+  const qualityTextures: THREE.Texture[] = [];
 
   const scene = new THREE.Scene();
   const bgColor = new THREE.Color(0x0b0e15);
@@ -1791,18 +1816,18 @@ export function buildClassroomScene(
   const fog = new THREE.FogExp2(0x0b0e15, 0.065);
   scene.fog = fog;
 
-  const maxAniso = Math.min(
-    renderer.capabilities.getMaxAnisotropy(),
-    isSoftwareGl ? 1 : 8
-  );
+  const profile = GRAPHICS_QUALITY_PROFILES[quality];
+  const maxAniso = Math.min(renderer.capabilities.getMaxAnisotropy(), profile.anisotropy);
   const woodTex = createWoodTexture(maxAniso);
   track(woodTex.map);
   track(woodTex.bumpMap);
+  qualityTextures.push(woodTex.map, woodTex.bumpMap);
 
   const wallBump = track(createWallBumpTexture());
   const contactTex = track(createContactShadowTexture());
   const boardAsset = createChalkboardTexture(maxAniso);
   const boardTex = track(boardAsset.tex);
+  qualityTextures.push(boardTex);
   const boardCtx = boardAsset.ctx;
 
   // Dynamic Day -> Late Afternoon Lighting Rig (<= 1 shadow caster, <= 4 unshadowed PointLights)
@@ -1811,9 +1836,9 @@ export function buildClassroomScene(
 
   const keyLight = new THREE.DirectionalLight(0xd6e8ff, 2.0);
   keyLight.position.set(-3.5, 5.2, 3.2);
-  keyLight.castShadow = !isSoftwareGl;
+  keyLight.castShadow = !isSoftwareGl && profile.shadows;
   if (!isSoftwareGl) {
-    keyLight.shadow.mapSize.set(1024, 1024);
+    keyLight.shadow.mapSize.set(profile.shadowMapSize, profile.shadowMapSize);
     keyLight.shadow.camera.near = 1;
     keyLight.shadow.camera.far = 16;
     keyLight.shadow.camera.left = -5.5;
@@ -2394,6 +2419,7 @@ export function buildClassroomScene(
   neighborPaperCanvas.height = 256;
   const nCtx = neighborPaperCanvas.getContext('2d')!;
   const neighborPaperTex = track(new THREE.CanvasTexture(neighborPaperCanvas));
+  qualityTextures.push(neighborPaperTex);
   neighborPaperTex.colorSpace = THREE.SRGBColorSpace;
   neighborPaperTex.anisotropy = maxAniso;
   drawNotebookProgress(nCtx, neighborPaperTex, 100, 'JUBAYER · BANGLA · 1/6');
@@ -2695,6 +2721,7 @@ export function buildClassroomScene(
   scene.add(teacher.root);
 
   const playerDesk = createPlayerDeskRig(disposables, woodTex, maxAniso);
+  qualityTextures.push(playerDesk.paperTexture, playerDesk.nameplateTexture);
   scene.add(playerDesk.root);
 
   const updateStudentNames = (rawPlayerName: string, rerollClassmates = false) => {
@@ -2722,14 +2749,33 @@ export function buildClassroomScene(
     }
   };
 
-  const confetti = createConfettiPool(scene, disposables, isSoftwareGl ? 56 : 140);
+  const confetti = createConfettiPool(scene, disposables);
+  confetti.setCount(profile.confettiCount);
   const writingParticles = createWritingParticlePool(
     playerDesk.root,
-    disposables,
-    isSoftwareGl ? 12 : 32
+    disposables
   );
+  writingParticles.setCount(profile.writingParticleCount);
   const paperPlane = createPaperPlaneRig(disposables);
   scene.add(paperPlane);
+
+  const setGraphicsQuality = (nextQuality: GraphicsQuality) => {
+    const nextProfile = GRAPHICS_QUALITY_PROFILES[nextQuality];
+    keyLight.castShadow = !isSoftwareGl && nextProfile.shadows;
+    keyLight.shadow.map?.dispose();
+    keyLight.shadow.map = null;
+    keyLight.shadow.mapSize.set(nextProfile.shadowMapSize, nextProfile.shadowMapSize);
+    keyLight.shadow.camera.updateProjectionMatrix();
+    for (const texture of qualityTextures) {
+      texture.anisotropy = Math.min(
+        renderer.capabilities.getMaxAnisotropy(),
+        nextProfile.anisotropy
+      );
+      texture.needsUpdate = true;
+    }
+    confetti.setCount(nextProfile.confettiCount);
+    writingParticles.setCount(nextProfile.writingParticleCount);
+  };
 
   const dispose = () => {
     disposables.forEach((d) => d.dispose());
@@ -2767,6 +2813,7 @@ export function buildClassroomScene(
     corridorGlowMat,
     fog,
     updateStudentNames,
+    setGraphicsQuality,
     dispose,
   };
 }

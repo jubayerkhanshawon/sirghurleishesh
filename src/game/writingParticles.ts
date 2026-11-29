@@ -1,5 +1,6 @@
 export class WritingParticleSystem {
   public readonly count: number;
+  private activeLimit: number;
   public readonly px: Float32Array;
   public readonly py: Float32Array;
   public readonly pz: Float32Array;
@@ -14,6 +15,7 @@ export class WritingParticleSystem {
 
   constructor(count = 32) {
     this.count = count;
+    this.activeLimit = count;
     this.px = new Float32Array(count);
     this.py = new Float32Array(count);
     this.pz = new Float32Array(count);
@@ -25,6 +27,15 @@ export class WritingParticleSystem {
     this.rot = new Float32Array(count);
   }
 
+  public setActiveCount(count: number): void {
+    this.activeLimit = Math.max(0, Math.min(this.count, Math.floor(count)));
+    this.cursor = this.activeLimit > 0 ? this.cursor % this.activeLimit : 0;
+    for (let i = this.activeLimit; i < this.count; i++) {
+      this.life[i] = 0;
+      this.maxLife[i] = 0;
+    }
+  }
+
   public reset(): void {
     this.life.fill(0);
     this.maxLife.fill(0);
@@ -33,7 +44,7 @@ export class WritingParticleSystem {
 
   public getActiveCount(): number {
     let active = 0;
-    for (let i = 0; i < this.count; i++) {
+    for (let i = 0; i < this.activeLimit; i++) {
       if (this.life[i] > 0) active++;
     }
     return active;
@@ -54,16 +65,17 @@ export class WritingParticleSystem {
     originZ: number,
     rng: () => number
   ): void {
+    if (this.activeLimit === 0) return;
     // Pick next slot (preferring inactive slot first)
     let slot = this.cursor;
-    for (let s = 0; s < this.count; s++) {
-      const idx = (this.cursor + s) % this.count;
+    for (let s = 0; s < this.activeLimit; s++) {
+      const idx = (this.cursor + s) % this.activeLimit;
       if (this.life[idx] <= 0) {
         slot = idx;
         break;
       }
     }
-    this.cursor = (slot + 1) % this.count;
+    this.cursor = (slot + 1) % this.activeLimit;
 
     // Mix particles right at the pen tip and gently around the khata margin
     const aroundKhata = rng() < 0.35;
@@ -98,6 +110,10 @@ export class WritingParticleSystem {
     rng: () => number = Math.random
   ): number {
     const dt = Math.min(Math.max(rawDt, 0), 0.05);
+    if (this.activeLimit === 0) {
+      this.reset();
+      return 0;
+    }
 
     if (isWriting) {
       const emitInterval = 1 / 38;
@@ -113,7 +129,7 @@ export class WritingParticleSystem {
     }
 
     let activeCount = 0;
-    for (let i = 0; i < this.count; i++) {
+    for (let i = 0; i < this.activeLimit; i++) {
       if (this.life[i] <= 0) continue;
       this.life[i] -= dt;
       if (this.life[i] <= 0) {
