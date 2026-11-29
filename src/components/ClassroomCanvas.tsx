@@ -322,7 +322,7 @@ export function ClassroomCanvas({
     renderer.toneMapping = initialQuality === 'low'
       ? THREE.NoToneMapping
       : THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.15;
+    renderer.toneMappingExposure = 1.0;
     renderer.setPixelRatio(maxPixelRatio);
     renderer.shadowMap.enabled = !isSoftwareGl && profile.shadows;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;

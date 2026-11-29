@@ -8,21 +8,21 @@ export interface AtmosphereTarget {
 }
 
 export const DAY_COLORS = {
-  hemiSky: 0x8bb8f8,
-  hemiGround: 0x1b2230,
-  keyLight: 0xd6e8ff,
-  windowColor: 0xbae6fd,
-  windowEmissive: 0x38bdf8,
-  bgFog: 0x0b0e15,
+  hemiSky: 0x7696ad,
+  hemiGround: 0x252a2b,
+  keyLight: 0xc7d6dc,
+  windowColor: 0xa9c7d0,
+  windowEmissive: 0x4a91a5,
+  bgFog: 0x111920,
 };
 
 export const LATE_AFTERNOON_COLORS = {
-  hemiSky: 0xd97724,
-  hemiGround: 0x1c1009,
-  keyLight: 0xff7b24,
-  windowColor: 0xff9a3c,
-  windowEmissive: 0xd9580c,
-  bgFog: 0x130c09,
+  hemiSky: 0xb57f59,
+  hemiGround: 0x24170f,
+  keyLight: 0xffd4ad,
+  windowColor: 0xffc98c,
+  windowEmissive: 0xc47d49,
+  bgFog: 0x1d1712,
 };
 
 /**
@@ -48,10 +48,10 @@ export function computeAtmosphereRigParams(t: number): AtmosphereTarget {
   const clamped = Math.max(0, Math.min(1, t));
   return {
     t: clamped,
-    hemiIntensity: 1.02 - clamped * 0.18,
-    keyIntensity: 2.0 + clamped * 0.65,
-    podiumLampIntensity: 2.6 + clamped * 2.1,
-    deskAccentIntensity: 0.95 + clamped * 0.95,
-    windowEmissiveIntensity: 0.55 + clamped * 0.65,
+    hemiIntensity: 0.78 - clamped * 0.1,
+    keyIntensity: 1.82 + clamped * 0.28,
+    podiumLampIntensity: 2.5 + clamped * 1.25,
+    deskAccentIntensity: 0.78 + clamped * 0.62,
+    windowEmissiveIntensity: 0.38 + clamped * 0.48,
   };
 }

@@ -33,6 +33,7 @@ export interface TeacherRig {
 
 export interface PlayerDeskRig {
   root: THREE.Group;
+  surfaceMat: THREE.MeshStandardMaterial;
   handPenGroup: THREE.Group;
   paperTexture: THREE.CanvasTexture;
   paperCtx: CanvasRenderingContext2D;
@@ -168,20 +169,20 @@ function createWoodTexture(maxAnisotropy: number): {
   c.width = 512;
   c.height = 512;
   const ctx = c.getContext('2d')!;
-  ctx.fillStyle = '#3f281a';
+  ctx.fillStyle = '#725037';
   ctx.fillRect(0, 0, 512, 512);
 
   for (let i = 0; i < 140; i++) {
     const y = (i / 140) * 512;
-    const alpha = 0.05 + (i % 5) * 0.025;
-    ctx.strokeStyle = i % 2 === 0 ? `rgba(20, 10, 4, ${alpha})` : `rgba(115, 76, 46, ${alpha})`;
+    const alpha = 0.035 + (i % 5) * 0.018;
+    ctx.strokeStyle = i % 2 === 0 ? `rgba(30, 18, 9, ${alpha})` : `rgba(190, 143, 91, ${alpha})`;
     ctx.lineWidth = 2 + (i % 4);
     ctx.beginPath();
     ctx.moveTo(0, y);
     ctx.bezierCurveTo(160, y + Math.sin(i) * 5, 340, y - Math.cos(i) * 5, 512, y);
     ctx.stroke();
   }
-  ctx.strokeStyle = 'rgba(15, 8, 4, 0.35)';
+  ctx.strokeStyle = 'rgba(36, 22, 12, 0.32)';
   ctx.lineWidth = 2;
   for (let x = 0; x < 512; x += 128) {
     ctx.beginPath();
@@ -217,6 +218,38 @@ function createWoodTexture(maxAnisotropy: number): {
   bumpMap.anisotropy = maxAnisotropy;
 
   return { map, bumpMap };
+}
+
+function createWallSurfaceTexture(maxAnisotropy: number): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#3c464c';
+  ctx.fillRect(0, 0, 256, 256);
+  for (let i = 0; i < 720; i++) {
+    const x = (i * 73) % 256;
+    const y = (i * 137) % 256;
+    const alpha = 0.018 + (i % 4) * 0.006;
+    ctx.fillStyle = i % 2 ? `rgba(194, 204, 196, ${alpha})` : `rgba(13, 23, 28, ${alpha})`;
+    ctx.fillRect(x, y, 1 + (i % 3), 1 + (i % 2));
+  }
+  // Very soft vertical plaster washes break up the large wall planes.
+  for (let x = 24; x < 256; x += 64) {
+    const wash = ctx.createLinearGradient(x - 9, 0, x + 9, 0);
+    wash.addColorStop(0, 'rgba(12, 22, 27, 0)');
+    wash.addColorStop(0.5, 'rgba(12, 22, 27, 0.075)');
+    wash.addColorStop(1, 'rgba(12, 22, 27, 0)');
+    ctx.fillStyle = wash;
+    ctx.fillRect(x - 9, 0, 18, 256);
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.wrapS = THREE.RepeatWrapping;
+  texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(3, 1.5);
+  texture.anisotropy = maxAnisotropy;
+  return texture;
 }
 
 const CHALKBOARD_SUBJECT_NAMES = [
@@ -1535,6 +1568,7 @@ function createPlayerDeskRig(
 
   const deskRig: PlayerDeskRig = {
     root,
+    surfaceMat: deskWoodMat,
     handPenGroup,
     paperTexture,
     paperCtx,
@@ -1915,9 +1949,9 @@ export function buildClassroomScene(
   const qualityTextures: THREE.Texture[] = [];
 
   const scene = new THREE.Scene();
-  const bgColor = new THREE.Color(0x0b0e15);
+  const bgColor = new THREE.Color(0x111920);
   scene.background = bgColor;
-  const fog = new THREE.FogExp2(0x0b0e15, 0.065);
+  const fog = new THREE.FogExp2(0x111920, 0.045);
   scene.fog = fog;
 
   const profile = GRAPHICS_QUALITY_PROFILES[quality];
@@ -1928,6 +1962,8 @@ export function buildClassroomScene(
   qualityTextures.push(woodTex.map, woodTex.bumpMap);
 
   const wallBump = track(createWallBumpTexture());
+  const wallSurfaceTex = track(createWallSurfaceTexture(maxAniso));
+  qualityTextures.push(wallSurfaceTex);
   const contactTex = track(createContactShadowTexture());
   const boardAsset = createChalkboardTexture(maxAniso);
   const boardTex = track(boardAsset.tex);
@@ -1935,11 +1971,12 @@ export function buildClassroomScene(
   const boardCtx = boardAsset.ctx;
 
   // Dynamic Day -> Late Afternoon Lighting Rig (<= 1 shadow caster, <= 4 unshadowed PointLights)
-  const hemi = new THREE.HemisphereLight(0x8bb8f8, 0x1b2230, 1.02);
+  const hemi = new THREE.HemisphereLight(0x7696ad, 0x252a2b, 0.78);
   scene.add(hemi);
 
-  const keyLight = new THREE.DirectionalLight(0xd6e8ff, 2.0);
-  keyLight.position.set(-3.5, 5.2, 3.2);
+  // Cool window-side key light balances the warm podium and board accents.
+  const keyLight = new THREE.DirectionalLight(0xc7d6dc, 1.82);
+  keyLight.position.set(-4.8, 5.1, -0.8);
   keyLight.castShadow = !isSoftwareGl && profile.shadows;
   if (!isSoftwareGl) {
     keyLight.shadow.mapSize.set(profile.shadowMapSize, profile.shadowMapSize);
@@ -1954,19 +1991,19 @@ export function buildClassroomScene(
   }
   scene.add(keyLight);
 
-  const podiumLampLight = new THREE.PointLight(0xff9233, 4.2, 8.5, 1.8);
+  const podiumLampLight = new THREE.PointLight(0xffb56a, 3.75, 7.5, 1.9);
   podiumLampLight.position.set(-1.65, 1.72, -4.15);
   scene.add(podiumLampLight);
 
-  const boardGlowLight = new THREE.PointLight(0x3ba874, 1.4, 7.5, 1.8);
+  const boardGlowLight = new THREE.PointLight(0x6e9b78, 0.9, 6.5, 2.0);
   boardGlowLight.position.set(0, 2.55, -4.6);
   scene.add(boardGlowLight);
 
-  const deskAccentLight = new THREE.PointLight(0xffa94d, 1.6, 4.0, 2.0);
+  const deskAccentLight = new THREE.PointLight(0xffc07b, 1.2, 3.8, 2.0);
   deskAccentLight.position.set(0.35, 1.65, 1.6);
   scene.add(deskAccentLight);
 
-  const doorEscapeLight = new THREE.PointLight(0xfde68a, 0.9, 6.5, 1.6);
+  const doorEscapeLight = new THREE.PointLight(0xffcf87, 0.75, 6.0, 1.7);
   doorEscapeLight.position.set(6.2, 2.2, -3.35);
   scene.add(doorEscapeLight);
 
@@ -1975,10 +2012,10 @@ export function buildClassroomScene(
     new THREE.MeshStandardMaterial({
       map: woodTex.map,
       bumpMap: woodTex.bumpMap,
-      bumpScale: 0.02,
-      color: 0x735038,
-      roughness: 0.68,
-      metalness: 0.05,
+      bumpScale: quality === 'high' ? 0.024 : quality === 'medium' ? 0.016 : 0.008,
+      color: 0xc29a70,
+      roughness: 0.74,
+      metalness: 0.025,
     })
   );
   woodTex.map.repeat.set(4, 4);
@@ -1991,18 +2028,19 @@ export function buildClassroomScene(
 
   const wallMat = track(
     new THREE.MeshStandardMaterial({
-      color: 0x0e1017,
-      bumpMap: wallBump,
-      bumpScale: 0.012,
-      roughness: 0.92,
-      metalness: 0.03,
+      color: quality === 'low' ? 0x252e36 : 0xffffff,
+      map: quality === 'low' ? null : wallSurfaceTex,
+      bumpMap: quality === 'low' ? null : wallBump,
+      bumpScale: quality === 'high' ? 0.012 : quality === 'medium' ? 0.007 : 0,
+      roughness: 0.94,
+      metalness: 0.01,
     })
   );
   const trimMat = track(
     new THREE.MeshStandardMaterial({
-      color: 0x291c13,
-      roughness: 0.62,
-      metalness: 0.1,
+      color: 0x463625,
+      roughness: 0.7,
+      metalness: 0.06,
     })
   );
 
@@ -2176,7 +2214,7 @@ export function buildClassroomScene(
     new THREE.MeshStandardMaterial({
       color: 0xffb347,
       emissive: 0xff8c1a,
-      emissiveIntensity: 2.2,
+      emissiveIntensity: 1.45,
       roughness: 0.2,
     })
   );
@@ -2459,7 +2497,7 @@ export function buildClassroomScene(
 
   const podiumBody = new THREE.Mesh(
     track(new THREE.BoxGeometry(0.95, 1.05, 0.62)),
-    track(new THREE.MeshStandardMaterial({ map: woodTex.map, color: 0x5c3a24, roughness: 0.65 }))
+    track(new THREE.MeshStandardMaterial({ map: woodTex.map, color: 0xc69b70, roughness: 0.66 }))
   );
   podiumBody.position.y = 0.525;
   podiumBody.castShadow = true;
@@ -2535,20 +2573,27 @@ export function buildClassroomScene(
     hair: number;
     isTopper?: boolean;
   }> = [
-    { x: -2.1, z: -1.6, shirt: 0x2b4162, hair: 0x161419 },
-    { x: 0.0, z: -1.6, shirt: 0x5f2c33, hair: 0x1e1815 },
-    { x: 2.1, z: -1.6, shirt: 0x2e4a3d, hair: 0x121318 },
-    { x: -2.28, z: 0.05, shirt: 0x4b3b5c, hair: 0x1b1718 },
-    { x: 0.0, z: 0.05, shirt: 0x334155, hair: 0x141416 },
-    { x: 2.1, z: 0.05, shirt: 0x6b4423, hair: 0x1a1514 },
+    { x: -2.1, z: -1.6, shirt: 0x42556a, hair: 0x161419 },
+    { x: 0.0, z: -1.6, shirt: 0x5a3635, hair: 0x1e1815 },
+    { x: 2.1, z: -1.6, shirt: 0x3e5546, hair: 0x121318 },
+    { x: -2.28, z: 0.05, shirt: 0x4b4455, hair: 0x1b1718 },
+    { x: 0.0, z: 0.05, shirt: 0x46535e, hair: 0x141416 },
+    { x: 2.1, z: 0.05, shirt: 0x76563a, hair: 0x1a1514 },
     // Jubayer sitting at the adjacent desk next to the player
-    { x: -1.06, z: 0.58, shirt: 0x1e40af, hair: 0x121216, isTopper: true },
+    { x: -1.06, z: 0.58, shirt: 0x354f82, hair: 0x121216, isTopper: true },
     // Right-side neighbor
-    { x: 1.82, z: 1.18, shirt: 0x3f4e37, hair: 0x1a1615 },
+    { x: 1.82, z: 1.18, shirt: 0x4b5949, hair: 0x1a1615 },
   ];
 
   const otherDeskGeo = track(new THREE.BoxGeometry(1.15, 0.06, 0.65));
-  const otherDeskMat = track(new THREE.MeshStandardMaterial({ color: 0x4b3120, roughness: 0.72, metalness: 0.05 }));
+  const otherDeskMat = track(new THREE.MeshStandardMaterial({
+    color: quality === 'low' ? 0x76583b : 0xffffff,
+    map: quality === 'low' ? null : woodTex.map,
+    bumpMap: quality === 'low' ? null : woodTex.bumpMap,
+    bumpScale: quality === 'high' ? 0.016 : 0.008,
+    roughness: 0.72,
+    metalness: 0.025,
+  }));
   const otherDeskInst = new THREE.InstancedMesh(otherDeskGeo, otherDeskMat, deskPositions.length);
   otherDeskInst.castShadow = !isSoftwareGl;
   otherDeskInst.receiveShadow = true;
@@ -3037,6 +3082,7 @@ export function buildClassroomScene(
 
   const setGraphicsQuality = (nextQuality: GraphicsQuality) => {
     const nextProfile = GRAPHICS_QUALITY_PROFILES[nextQuality];
+    const hasSurfaceDetail = nextQuality !== 'low';
     const detail = nextQuality === 'high' ? 1 : nextQuality === 'medium' ? 0.55 : 0;
     mediumDetailGroup.visible = nextQuality !== 'low';
     highDetailGroup.visible = nextQuality === 'high';
@@ -3047,20 +3093,37 @@ export function buildClassroomScene(
     boardGlowLight.visible = detail > 0;
     deskAccentLight.visible = detail > 0;
     doorEscapeLight.visible = detail > 0;
-    podiumLampLight.intensity = nextQuality === 'high' ? 4.2 : 2.8;
-    boardGlowLight.intensity = nextQuality === 'high' ? 1.4 : 0.75;
-    deskAccentLight.intensity = nextQuality === 'high' ? 1.6 : 0.9;
-    doorEscapeLight.intensity = nextQuality === 'high' ? 0.9 : 0.5;
+    podiumLampLight.intensity = nextQuality === 'high' ? 3.75 : 2.5;
+    boardGlowLight.intensity = nextQuality === 'high' ? 0.9 : 0.5;
+    deskAccentLight.intensity = nextQuality === 'high' ? 1.2 : 0.75;
+    doorEscapeLight.intensity = nextQuality === 'high' ? 0.75 : 0.45;
+
+    wallMat.map = hasSurfaceDetail ? wallSurfaceTex : null;
+    wallMat.bumpMap = hasSurfaceDetail ? wallBump : null;
+    wallMat.color.setHex(hasSurfaceDetail ? 0xffffff : 0x252e36);
+    wallMat.bumpScale = nextQuality === 'high' ? 0.012 : nextQuality === 'medium' ? 0.007 : 0;
+    wallMat.needsUpdate = true;
+    floorMat.bumpMap = hasSurfaceDetail ? woodTex.bumpMap : null;
+    floorMat.bumpScale = nextQuality === 'high' ? 0.024 : nextQuality === 'medium' ? 0.016 : 0;
+    floorMat.needsUpdate = true;
+    otherDeskMat.map = hasSurfaceDetail ? woodTex.map : null;
+    otherDeskMat.bumpMap = hasSurfaceDetail ? woodTex.bumpMap : null;
+    otherDeskMat.bumpScale = nextQuality === 'high' ? 0.016 : nextQuality === 'medium' ? 0.008 : 0;
+    otherDeskMat.color.setHex(hasSurfaceDetail ? 0xffffff : 0x76583b);
+    otherDeskMat.needsUpdate = true;
+    playerDesk.surfaceMat.bumpMap = hasSurfaceDetail ? woodTex.bumpMap : null;
+    playerDesk.surfaceMat.bumpScale = nextQuality === 'high' ? 0.02 : nextQuality === 'medium' ? 0.012 : 0;
+    playerDesk.surfaceMat.needsUpdate = true;
     let materialIndex = 0;
     for (const [material, original] of finishMaterials) {
       const variation = (materialIndex++ % 5) * 0.018;
       const roughnessScale = nextQuality === 'high'
-        ? 0.91 + variation
+        ? 0.95 + variation
         : nextQuality === 'medium'
-        ? 0.97 + variation * 0.35
+        ? 0.985 + variation * 0.3
         : 1;
       material.roughness = THREE.MathUtils.clamp(original.roughness * roughnessScale, 0.08, 1);
-      material.envMapIntensity = original.envMapIntensity * (nextQuality === 'high' ? 1.3 : nextQuality === 'medium' ? 1.08 : 0.8);
+      material.envMapIntensity = original.envMapIntensity * (nextQuality === 'high' ? 1.18 : nextQuality === 'medium' ? 1.03 : 0.8);
     }
     for (let meshIndex = 0; meshIndex < studentBodyInstances.length; meshIndex++) {
       studentBodyInstances[meshIndex].castShadow = !isSoftwareGl && nextProfile.shadows;
@@ -3073,6 +3136,7 @@ export function buildClassroomScene(
     keyLight.shadow.map = null;
     keyLight.shadow.mapSize.set(nextProfile.shadowMapSize, nextProfile.shadowMapSize);
     keyLight.shadow.camera.updateProjectionMatrix();
+    keyLight.shadow.radius = nextQuality === 'high' ? 2 : nextQuality === 'medium' ? 3.5 : 0;
     for (const texture of qualityTextures) {
       texture.anisotropy = Math.min(
         renderer.capabilities.getMaxAnisotropy(),
