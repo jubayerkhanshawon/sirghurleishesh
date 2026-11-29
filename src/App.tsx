@@ -888,7 +888,7 @@ export default function App() {
           >
             <div className="mb-2 flex items-start justify-between gap-3">
               <div>
-                <h2 className="text-sm font-extrabold text-amber-100">Coffee break? ☕</h2>
+                <h2 className="text-sm font-extrabold text-amber-100">Buy Me a Coffee ☕</h2>
                 <p className="mt-1 text-xs leading-relaxed text-amber-100/70">{SUPPORT_NOTE_TEXT}</p>
               </div>
               <button
