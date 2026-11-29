@@ -73,6 +73,10 @@ export interface WritingParticlePool {
   setCount: (count: number) => void;
 }
 
+export interface AtmosphereDust {
+  update: (dt: number, quality: GraphicsQuality) => void;
+}
+
 export interface ClassmateRig {
   root: THREE.Group;
   headGroup: THREE.Group;
@@ -113,6 +117,7 @@ export interface ClassroomSceneRefs {
   paperPlane: THREE.Group;
   confetti: ConfettiPool;
   writingParticles: WritingParticlePool;
+  atmosphereDust: AtmosphereDust;
   hemi: THREE.HemisphereLight;
   keyLight: THREE.DirectionalLight;
   podiumLampLight: THREE.PointLight;
@@ -1798,6 +1803,55 @@ function createWritingParticlePool(
   };
 }
 
+function createAtmosphereDust(
+  scene: THREE.Scene,
+  disposables: Array<{ dispose: () => void }>
+): AtmosphereDust {
+  const count = 36;
+  const positions = new Float32Array(count * 3);
+  const riseSpeeds = new Float32Array(count);
+  for (let i = 0; i < count; i++) {
+    const seed = i + 1;
+    positions[i * 3] = Math.sin(seed * 12.31) * 4.6;
+    positions[i * 3 + 1] = 0.55 + ((seed * 17) % 37) / 10;
+    positions[i * 3 + 2] = -4.8 + ((seed * 29) % 81) / 10;
+    riseSpeeds[i] = 0.025 + ((seed * 7) % 9) / 180;
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+  geometry.setDrawRange(0, 0);
+  const material = new THREE.PointsMaterial({
+    color: 0xd9e8d5,
+    size: 0.026,
+    transparent: true,
+    opacity: 0.34,
+    depthWrite: false,
+    sizeAttenuation: true,
+  });
+  disposables.push(geometry, material);
+  const points = new THREE.Points(geometry, material);
+  points.frustumCulled = false;
+  points.renderOrder = 2;
+  scene.add(points);
+  return {
+    update(dt, quality) {
+      if (quality === 'low') {
+        points.visible = false;
+        return;
+      }
+      const activeCount = quality === 'high' ? count : 12;
+      points.visible = true;
+      geometry.setDrawRange(0, activeCount);
+      for (let i = 0; i < activeCount; i++) {
+        const yIndex = i * 3 + 1;
+        positions[yIndex] += riseSpeeds[i] * dt;
+        if (positions[yIndex] > 4.15) positions[yIndex] = 0.55 + (i % 7) * 0.12;
+      }
+      geometry.attributes.position.needsUpdate = true;
+    },
+  };
+}
+
 export function buildClassroomScene(
   renderer: THREE.WebGLRenderer,
   isSoftwareGl: boolean,
@@ -2147,6 +2201,22 @@ export function buildClassroomScene(
   leftBaseboard.position.set(-5.34, 0.09, 0);
   scene.add(frontBaseboard, leftBaseboard);
 
+  const mediumDetailGroup = new THREE.Group();
+  mediumDetailGroup.name = 'medium-classroom-details';
+  scene.add(mediumDetailGroup);
+  const highDetailGroup = new THREE.Group();
+  highDetailGroup.name = 'high-classroom-details';
+  scene.add(highDetailGroup);
+  const railGeo = track(new THREE.BoxGeometry(10.7, 0.055, 0.075));
+  const sideRailGeo = track(new THREE.BoxGeometry(0.075, 0.055, 10.6));
+  const frontDadoRail = new THREE.Mesh(railGeo, trimMat);
+  frontDadoRail.position.set(0, 0.82, -5.34);
+  const sideDadoRail = new THREE.Mesh(sideRailGeo, trimMat);
+  sideDadoRail.position.set(-5.34, 0.82, 0);
+  const pictureRail = new THREE.Mesh(railGeo, trimMat);
+  pictureRail.position.set(0, 3.72, -5.34);
+  mediumDetailGroup.add(frontDadoRail, sideDadoRail, pictureRail);
+
   // Left side window slats + soft floor light contrast pools
   const windowGlowMat = track(
     new THREE.MeshStandardMaterial({
@@ -2165,6 +2235,10 @@ export function buildClassroomScene(
     })
   );
   const windowPoolGeo = track(new THREE.PlaneGeometry(2.5, 1.35));
+  const windowMullionGeo = track(new THREE.BoxGeometry(0.055, 1.82, 0.05));
+  const windowCrossbarGeo = track(new THREE.BoxGeometry(0.055, 0.055, 1.16));
+  const windowSillGeo = track(new THREE.BoxGeometry(0.16, 0.065, 1.48));
+  const windowLatchGeo = track(new THREE.SphereGeometry(0.026, 8, 6));
   [-3.0, -0.8, 1.4].forEach((z) => {
     const frame = new THREE.Mesh(track(new THREE.BoxGeometry(0.12, 2.0, 1.35)), trimMat);
     frame.position.set(-5.34, 2.35, z);
@@ -2174,6 +2248,19 @@ export function buildClassroomScene(
     pane.rotation.y = Math.PI / 2;
     pane.position.set(-5.27, 2.35, z);
     scene.add(pane);
+
+    const mullionNear = new THREE.Mesh(windowMullionGeo, trimMat);
+    mullionNear.position.set(-5.20, 2.35, z - 0.38);
+    const mullionFar = new THREE.Mesh(windowMullionGeo, trimMat);
+    mullionFar.position.set(-5.20, 2.35, z + 0.38);
+    const crossbar = new THREE.Mesh(windowCrossbarGeo, trimMat);
+    crossbar.position.set(-5.20, 2.35, z);
+    const sill = new THREE.Mesh(windowSillGeo, trimMat);
+    sill.position.set(-5.22, 1.32, z);
+    mediumDetailGroup.add(mullionNear, mullionFar, crossbar, sill);
+    const latch = new THREE.Mesh(windowLatchGeo, trimMat);
+    latch.position.set(-5.16, 2.36, z);
+    highDetailGroup.add(latch);
 
     const floorPool = new THREE.Mesh(windowPoolGeo, windowPoolMat);
     floorPool.rotation.x = -Math.PI / 2;
@@ -2287,6 +2374,15 @@ export function buildClassroomScene(
   rightFrame.position.set(2.46, 0, 0.02);
   boardGroup.add(topFrame, botFrame, leftFrame, rightFrame);
 
+  const boardCapMat = track(new THREE.MeshStandardMaterial({ color: 0xc89a4b, roughness: 0.3, metalness: 0.78 }));
+  const boardCapGeo = track(new THREE.SphereGeometry(0.032, 10, 8));
+  [[-2.46, -1.08], [-2.46, 1.08], [2.46, -1.08], [2.46, 1.08]].forEach(([x, y]) => {
+    const cap = new THREE.Mesh(boardCapGeo, boardCapMat);
+    cap.position.set(x, 2.18 + y, -5.22);
+    cap.castShadow = true;
+    highDetailGroup.add(cap);
+  });
+
   // Chalk sticks on tray
   const chalkStickGeo = track(new THREE.CylinderGeometry(0.015, 0.015, 0.12, 8));
   [
@@ -2307,6 +2403,9 @@ export function buildClassroomScene(
   const podium = new THREE.Group();
   podium.position.set(-1.75, 0, -4.15);
   scene.add(podium);
+  const podiumDetailGroup = new THREE.Group();
+  podiumDetailGroup.position.copy(podium.position);
+  highDetailGroup.add(podiumDetailGroup);
 
   const podiumBody = new THREE.Mesh(
     track(new THREE.BoxGeometry(0.95, 1.05, 0.62)),
@@ -2345,6 +2444,38 @@ export function buildClassroomScene(
   podiumPapers.position.set(-0.18, 1.14, 0.04);
   podiumPapers.rotation.y = 0.14;
   podium.add(podiumPapers);
+
+  const bookCoverMat = track(new THREE.MeshStandardMaterial({ color: 0x27445b, roughness: 0.74 }));
+  const bookPageMat = track(new THREE.MeshStandardMaterial({ color: 0xe7dcc2, roughness: 0.9 }));
+  const bookA = new THREE.Mesh(track(new THREE.BoxGeometry(0.27, 0.045, 0.2)), bookCoverMat);
+  bookA.position.set(-0.03, 1.145, 0.235);
+  bookA.rotation.y = -0.12;
+  const bookPages = new THREE.Mesh(track(new THREE.BoxGeometry(0.245, 0.022, 0.18)), bookPageMat);
+  bookPages.position.set(-0.03, 1.153, 0.235);
+  bookPages.rotation.y = -0.12;
+  const bookB = new THREE.Mesh(track(new THREE.BoxGeometry(0.24, 0.04, 0.18)), trimMat);
+  bookB.position.set(-0.03, 1.19, 0.235);
+  bookB.rotation.y = 0.08;
+  podiumDetailGroup.add(bookA, bookPages, bookB);
+
+  const pencilCup = new THREE.Mesh(
+    track(new THREE.CylinderGeometry(0.065, 0.055, 0.13, 12)),
+    track(new THREE.MeshStandardMaterial({ color: 0x526171, roughness: 0.3, metalness: 0.52 }))
+  );
+  pencilCup.position.set(0.42, 1.18, 0.22);
+  podiumDetailGroup.add(pencilCup);
+  const pencilGeo = track(new THREE.CylinderGeometry(0.009, 0.004, 0.24, 6));
+  const pencilMats = [
+    track(new THREE.MeshStandardMaterial({ color: 0xfbbf24, roughness: 0.48 })),
+    track(new THREE.MeshStandardMaterial({ color: 0xef6b52, roughness: 0.48 })),
+    track(new THREE.MeshStandardMaterial({ color: 0x60a5fa, roughness: 0.48 })),
+  ];
+  pencilMats.forEach((mat, i) => {
+    const pencil = new THREE.Mesh(pencilGeo, mat);
+    pencil.position.set(0.39 + i * 0.025, 1.34 + (i % 2) * 0.035, 0.22);
+    pencil.rotation.z = (i - 1) * 0.12;
+    podiumDetailGroup.add(pencil);
+  });
 
   // Neighbor & Classmates' Desks, Chairs, Open Khatas & Seated Students
   const deskPositions: Array<{
@@ -2756,11 +2887,49 @@ export function buildClassroomScene(
     disposables
   );
   writingParticles.setCount(profile.writingParticleCount);
+  const atmosphereDust = createAtmosphereDust(scene, disposables);
   const paperPlane = createPaperPlaneRig(disposables);
   scene.add(paperPlane);
 
+  const finishMaterials = new Map<THREE.MeshStandardMaterial, { roughness: number; envMapIntensity: number }>();
+  scene.traverse((object) => {
+    const mesh = object as THREE.Mesh;
+    if (!mesh.isMesh) return;
+    const materials = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    for (const material of materials) {
+      if (material instanceof THREE.MeshStandardMaterial && !finishMaterials.has(material)) {
+        finishMaterials.set(material, { roughness: material.roughness, envMapIntensity: material.envMapIntensity });
+      }
+    }
+  });
+
   const setGraphicsQuality = (nextQuality: GraphicsQuality) => {
     const nextProfile = GRAPHICS_QUALITY_PROFILES[nextQuality];
+    const detail = nextQuality === 'high' ? 1 : nextQuality === 'medium' ? 0.55 : 0;
+    mediumDetailGroup.visible = nextQuality !== 'low';
+    highDetailGroup.visible = nextQuality === 'high';
+    highDetailGroup.traverse((object) => {
+      if ((object as THREE.Mesh).isMesh) (object as THREE.Mesh).castShadow = nextQuality === 'high';
+    });
+    podiumLampLight.visible = detail > 0;
+    boardGlowLight.visible = detail > 0;
+    deskAccentLight.visible = detail > 0;
+    doorEscapeLight.visible = detail > 0;
+    podiumLampLight.intensity = nextQuality === 'high' ? 4.2 : 2.8;
+    boardGlowLight.intensity = nextQuality === 'high' ? 1.4 : 0.75;
+    deskAccentLight.intensity = nextQuality === 'high' ? 1.6 : 0.9;
+    doorEscapeLight.intensity = nextQuality === 'high' ? 0.9 : 0.5;
+    let materialIndex = 0;
+    for (const [material, original] of finishMaterials) {
+      const variation = (materialIndex++ % 5) * 0.018;
+      const roughnessScale = nextQuality === 'high'
+        ? 0.91 + variation
+        : nextQuality === 'medium'
+        ? 0.97 + variation * 0.35
+        : 1;
+      material.roughness = THREE.MathUtils.clamp(original.roughness * roughnessScale, 0.08, 1);
+      material.envMapIntensity = original.envMapIntensity * (nextQuality === 'high' ? 1.3 : nextQuality === 'medium' ? 1.08 : 0.8);
+    }
     keyLight.castShadow = !isSoftwareGl && nextProfile.shadows;
     keyLight.shadow.map?.dispose();
     keyLight.shadow.map = null;
@@ -2776,6 +2945,7 @@ export function buildClassroomScene(
     confetti.setCount(nextProfile.confettiCount);
     writingParticles.setCount(nextProfile.writingParticleCount);
   };
+  setGraphicsQuality(quality);
 
   const dispose = () => {
     disposables.forEach((d) => d.dispose());
@@ -2803,6 +2973,7 @@ export function buildClassroomScene(
     paperPlane,
     confetti,
     writingParticles,
+    atmosphereDust,
     hemi,
     keyLight,
     podiumLampLight,

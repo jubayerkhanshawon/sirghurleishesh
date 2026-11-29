@@ -1220,6 +1220,11 @@ export function ClassroomCanvas({
           cm.root.rotation.y = 0;
         }
 
+        if (graphicsQualityRef.current === 'low' || isSoftwareGl) {
+          // Preserve the intro's walking students, but skip idle scribble motion.
+          continue;
+        }
+
         if (classmatesWriting) {
           cm.rightArmPivot.rotation.x = Math.sin(t * 9.5 + cm.phaseOffset) * 0.14;
           cm.rightArmPivot.rotation.z = Math.cos(t * 7.2 + cm.phaseOffset) * 0.08;
@@ -1265,9 +1270,12 @@ export function ClassroomCanvas({
       flipPagePivot.rotation.z = jFlipRes.pose.flipAngle;
 
       // Slowly spin classroom ceiling fan, tick wall clock & update 3D Confetti
-      sceneRefs.ceilingFanPivot.rotation.y += simDt * 1.85;
-      sceneRefs.clockSecondHandPivot.rotation.z = -(sim.elapsedTime / 60) * Math.PI * 2;
+      if (graphicsQualityRef.current !== 'low' && !isSoftwareGl) {
+        sceneRefs.ceilingFanPivot.rotation.y += simDt * 1.85;
+        sceneRefs.clockSecondHandPivot.rotation.z = -(sim.elapsedTime / 60) * Math.PI * 2;
+      }
       confetti.update(simDt);
+      sceneRefs.atmosphereDust.update(simDt, graphicsQualityRef.current);
 
       // Update Dynamic Day -> Late Afternoon Color Temperature (scaled to level timeLimit)
       const scaledElapsed = (sim.elapsedTime / Math.max(1, sim.timeLimit)) * 32;
@@ -1283,20 +1291,26 @@ export function ClassroomCanvas({
       sceneRefs.hemi.intensity = rigParams.hemiIntensity;
       sceneRefs.keyLight.color.copy(_dayKey).lerp(_aftKey, atmosphereT);
       sceneRefs.keyLight.intensity = rigParams.keyIntensity;
-      sceneRefs.podiumLampLight.intensity = rigParams.podiumLampIntensity;
-      sceneRefs.deskAccentLight.intensity = rigParams.deskAccentIntensity;
+      if (graphicsQualityRef.current !== 'low' && !isSoftwareGl) {
+        const lightScale = graphicsQualityRef.current === 'high' ? 1 : 0.68;
+        sceneRefs.podiumLampLight.intensity = rigParams.podiumLampIntensity * lightScale;
+        sceneRefs.deskAccentLight.intensity = rigParams.deskAccentIntensity * lightScale;
+      }
       sceneRefs.windowGlowMat.color.copy(_dayWinCol).lerp(_aftWinCol, atmosphereT);
       sceneRefs.windowGlowMat.emissive.copy(_dayWinEmi).lerp(_aftWinEmi, atmosphereT);
       sceneRefs.windowGlowMat.emissiveIntensity = rigParams.windowEmissiveIntensity;
       sceneRefs.windowPoolMat.color.copy(_dayWinCol).lerp(_aftWinCol, atmosphereT);
       sceneRefs.windowPoolMat.opacity = 0.045 + atmosphereT * 0.045;
       const isEscaping = sim.status === 'escaping';
-      sceneRefs.doorEscapeLight.intensity = THREE.MathUtils.damp(
-        sceneRefs.doorEscapeLight.intensity,
-        isEscaping ? 4.2 : 0.9,
-        6,
-        dt
-      );
+      if (graphicsQualityRef.current !== 'low' && !isSoftwareGl) {
+        const escapeLightScale = graphicsQualityRef.current === 'high' ? 1 : 0.68;
+        sceneRefs.doorEscapeLight.intensity = THREE.MathUtils.damp(
+          sceneRefs.doorEscapeLight.intensity,
+          (isEscaping ? 4.2 : 0.9) * escapeLightScale,
+          6,
+          dt
+        );
+      }
       sceneRefs.corridorGlowMat.emissiveIntensity = THREE.MathUtils.damp(
         sceneRefs.corridorGlowMat.emissiveIntensity,
         isEscaping ? 3.2 : 1.8,

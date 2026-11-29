@@ -14,7 +14,7 @@ export const GRAPHICS_QUALITY_PROFILES: Record<
   GraphicsQualityProfile
 > = {
   low: {
-    pixelRatioCap: 0.9,
+    pixelRatioCap: 0.85,
     shadows: false,
     shadowMapSize: 256,
     anisotropy: 1,
@@ -24,7 +24,7 @@ export const GRAPHICS_QUALITY_PROFILES: Record<
   medium: {
     pixelRatioCap: 1.25,
     shadows: true,
-    shadowMapSize: 512,
+    shadowMapSize: 768,
     anisotropy: 4,
     confettiCount: 90,
     writingParticleCount: 20,
@@ -32,7 +32,7 @@ export const GRAPHICS_QUALITY_PROFILES: Record<
   high: {
     pixelRatioCap: 1.75,
     shadows: true,
-    shadowMapSize: 1024,
+    shadowMapSize: 1536,
     anisotropy: 8,
     confettiCount: 140,
     writingParticleCount: 32,
