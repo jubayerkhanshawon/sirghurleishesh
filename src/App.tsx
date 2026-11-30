@@ -126,6 +126,11 @@ interface LeaderboardResponse {
   error?: string;
 }
 
+interface BeforeInstallPromptEvent extends Event {
+  prompt: () => Promise<void>;
+  userChoice: Promise<{ outcome: 'accepted' | 'dismissed'; platform: string }>;
+}
+
 const hasAutostartParam = () => {
   if (typeof window === 'undefined') return false;
   return new URLSearchParams(window.location.search).get('autostart') === '1';
@@ -236,6 +241,9 @@ export default function App() {
   const [graphicsQuality, setGraphicsQuality] = useState<GraphicsQuality>(
     getInitialGraphicsQuality
   );
+  const [installPromptOpen, setInstallPromptOpen] = useState(false);
+  const [installHelpOpen, setInstallHelpOpen] = useState(false);
+  const [deferredInstallPrompt, setDeferredInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
   const [resetSignal, setResetSignal] = useState(0);
   const [showLoadout, setShowLoadout] = useState(false);
   const [showTutorial, setShowTutorial] = useState(false);
@@ -351,6 +359,41 @@ export default function App() {
     if (!appSettingsRef.current.haptics || typeof navigator.vibrate !== 'function') return;
     navigator.vibrate(pattern);
   }, []);
+
+  useEffect(() => {
+    const isPhone = window.matchMedia('(pointer: coarse) and (max-width: 767px)').matches ||
+      /Android|iPhone|iPod|Mobile/i.test(navigator.userAgent);
+    const isInstalled = window.matchMedia('(display-mode: standalone)').matches ||
+      (navigator as Navigator & { standalone?: boolean }).standalone === true;
+    if (!isPhone || isInstalled) return;
+
+    setInstallPromptOpen(true);
+    const onBeforeInstallPrompt = (event: Event) => {
+      event.preventDefault();
+      setDeferredInstallPrompt(event as BeforeInstallPromptEvent);
+    };
+    const onInstalled = () => {
+      setDeferredInstallPrompt(null);
+      setInstallPromptOpen(false);
+    };
+    window.addEventListener('beforeinstallprompt', onBeforeInstallPrompt);
+    window.addEventListener('appinstalled', onInstalled);
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onBeforeInstallPrompt);
+      window.removeEventListener('appinstalled', onInstalled);
+    };
+  }, []);
+
+  const handleInstallGame = useCallback(async () => {
+    if (!deferredInstallPrompt) {
+      setInstallHelpOpen(true);
+      return;
+    }
+    await deferredInstallPrompt.prompt();
+    const choice = await deferredInstallPrompt.userChoice;
+    setDeferredInstallPrompt(null);
+    if (choice.outcome === 'accepted') setInstallPromptOpen(false);
+  }, [deferredInstallPrompt]);
 
   useEffect(() => {
     audioRef.current.setVolume(appSettings.volume);
@@ -1297,6 +1340,63 @@ export default function App() {
           </svg>
           <span>Support jubayerkhan</span>
         </a>
+      )}
+
+      {uiStatus === 'title' && installPromptOpen && (
+        <section
+          role="dialog"
+          aria-label={appSettings.language === 'bn' ? 'গেম অ্যাপ হিসেবে ইনস্টল' : 'Install game as an app'}
+          className="fixed bottom-[calc(env(safe-area-inset-bottom)+5.25rem)] left-3 right-3 z-[999997] mx-auto w-[min(24rem,calc(100vw-1.5rem))] rounded-2xl border border-emerald-300/30 bg-[#101820]/95 p-4 text-[#f5efe6] shadow-2xl shadow-black/50 backdrop-blur-md md:hidden"
+        >
+          <button
+            type="button"
+            data-utility-btn="true"
+            aria-label={appSettings.language === 'bn' ? 'বন্ধ করো' : 'Dismiss install prompt'}
+            onClick={() => setInstallPromptOpen(false)}
+            className="absolute right-2 top-2 rounded-lg p-2 text-white/55 hover:bg-white/10 hover:text-white"
+          >
+            <X className="h-4 w-4" />
+          </button>
+          <div className="pr-7">
+            <p className="text-sm font-black text-emerald-200">
+              {appSettings.language === 'bn' ? '📲 গেমটা অ্যাপ হিসেবে রাখো!' : '📲 Install the game as an app'}
+            </p>
+            <p className="mt-1 text-xs leading-relaxed text-white/70">
+              {appSettings.language === 'bn'
+                ? 'হোম স্ক্রিন থেকে এক ট্যাপেই খেলা শুরু করো।'
+                : 'Add it to your home screen for quick, app-like play.'}
+            </p>
+          </div>
+          {installHelpOpen && (
+            <p className="mt-3 rounded-xl border border-white/10 bg-white/5 px-3 py-2 text-xs leading-relaxed text-amber-100/85">
+              {(/iPhone|iPad|iPod/i.test(navigator.userAgent))
+                ? (appSettings.language === 'bn'
+                  ? 'Safari-তে Share বোতাম চাপো, তারপর “Add to Home Screen” বেছে নাও।'
+                  : 'In Safari, tap Share, then choose “Add to Home Screen”.')
+                : (appSettings.language === 'bn'
+                  ? 'ব্রাউজারের ⋮ মেনু খুলে “Install app” বা “Add to Home screen” চাপো।'
+                  : 'Open your browser’s ⋮ menu and choose “Install app” or “Add to Home screen”.')}
+            </p>
+          )}
+          <div className="mt-3 flex items-center gap-2">
+            <button
+              type="button"
+              data-utility-btn="true"
+              onClick={() => { void handleInstallGame(); }}
+              className="min-h-10 flex-1 rounded-xl bg-emerald-300 px-3 py-2 text-xs font-black text-[#07130e] active:scale-[0.98]"
+            >
+              {appSettings.language === 'bn' ? 'Install করো' : 'Install app'}
+            </button>
+            <button
+              type="button"
+              data-utility-btn="true"
+              onClick={() => setInstallPromptOpen(false)}
+              className="min-h-10 rounded-xl border border-white/15 px-3 py-2 text-xs font-bold text-white/70"
+            >
+              {appSettings.language === 'bn' ? 'পরে' : 'Later'}
+            </button>
+          </div>
+        </section>
       )}
 
       {/* Crimson Screen Flash Overlay (mutated directly by 60fps loop) */}
