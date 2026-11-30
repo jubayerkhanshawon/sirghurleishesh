@@ -1,0 +1,18 @@
+{
+  "id": "/",
+  "name": "Sir Ghurlei Shesh! — Classroom Stealth Exam",
+  "short_name": "Sir Ghurlei Shesh!",
+  "description": "Complete six exam subjects while keeping an eye on Sir, then escape the classroom.",
+  "start_url": "/?source=installed-game",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0b0d12",
+  "theme_color": "#0b0d12",
+  "categories": ["games", "entertainment"],
+  "icons": [
+    { "src": "/app-icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "/favicon.png", "sizes": "64x64", "type": "image/png", "purpose": "any" },
+    { "src": "/apple-touch-icon.png", "sizes": "180x180", "type": "image/png", "purpose": "any" }
+  ]
+}

@@ -218,6 +218,10 @@ export default function App() {
   const [coffeeCardOpen, setCoffeeCardOpen] = useState(false);
   const [coffeeCopied, setCoffeeCopied] = useState(false);
   const [shareCopied, setShareCopied] = useState(false);
+  const [isOnline, setIsOnline] = useState(() =>
+    typeof navigator === 'undefined' || navigator.onLine
+  );
+  const [offlineReady, setOfflineReady] = useState(false);
   const hasSeenBrainWarningRef = useRef(false);
   const [confirmResetStats, setConfirmResetStats] = useState(false);
   const [newlyUnlocked, setNewlyUnlocked] = useState<CosmeticItem[]>([]);
@@ -251,6 +255,23 @@ export default function App() {
   const prevUiStatusRef = useRef<GameStatus>(initialStatus);
   const savedStatsRef = useRef<PersistentStats>(savedStats);
   savedStatsRef.current = savedStats;
+
+  useEffect(() => {
+    const syncConnection = () => setIsOnline(navigator.onLine);
+    window.addEventListener('online', syncConnection);
+    window.addEventListener('offline', syncConnection);
+
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.ready
+        .then(() => setOfflineReady(true))
+        .catch(() => setOfflineReady(false));
+    }
+
+    return () => {
+      window.removeEventListener('online', syncConnection);
+      window.removeEventListener('offline', syncConnection);
+    };
+  }, []);
 
   // Sync body dataset state and trigger ClassroomAudio sound effects on status transitions
   useEffect(() => {
@@ -1980,6 +2001,19 @@ export default function App() {
             </div>
             <p className="mt-3 max-w-xl text-center text-[11px] leading-relaxed text-amber-100/65 sm:text-left">
               Quick controls: hold the on-screen button or Space to copy; release when Sir turns. No account needed.
+            </p>
+            <p
+              role="status"
+              data-testid="offline-status"
+              className={`mt-1 text-center text-[10px] font-semibold sm:text-left ${offlineReady ? 'text-emerald-300/80' : 'text-amber-100/55'}`}
+            >
+              {offlineReady
+                ? isOnline
+                  ? '✓ Offline play is ready on this device'
+                  : 'Offline mode · saved on this device'
+                : isOnline
+                  ? 'Preparing offline play… keep this page open briefly'
+                  : 'Connect once to prepare offline play'}
             </p>
           </div>
 

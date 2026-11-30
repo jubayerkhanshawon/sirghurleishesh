@@ -30,6 +30,10 @@ Vite writes the deployable site to `dist/`.
 
 The included `vercel.json` routes app paths back to `index.html` for client-side hosting.
 
+## Play offline
+
+The production build includes a service worker and web app manifest. Open the game once while connected and keep the page open until **Offline play is ready on this device** appears. After that, the game can be opened and played offline on supported desktop and mobile browsers. For a phone home-screen shortcut, use the browser's **Add to Home Screen** option. Offline saves remain on that device in its browser storage; the daily challenge follows the Bangladesh calendar date, and opening shared challenge links requires a connection.
+
 ## Search and social previews
 
 The production build generates `robots.txt` and `sitemap.xml`, injects the production canonical URL, and includes Open Graph/Twitter metadata plus VideoGame structured data. Vercel's production domain is detected automatically. If you connect a custom domain, set `VITE_SITE_URL` to that HTTPS URL in Vercel's Production environment so canonical links and the sitemap use it.
