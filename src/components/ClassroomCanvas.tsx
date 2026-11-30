@@ -108,6 +108,7 @@ export interface SnapshotStats {
 
 interface ClassroomCanvasProps {
   simRef: React.MutableRefObject<GameSimState>;
+  randomRef: React.MutableRefObject<() => number>;
   holdingWriteRef: React.MutableRefObject<boolean>;
   hudRefs: React.MutableRefObject<HudLiveRefs>;
   audioRef: React.MutableRefObject<ClassroomAudio>;
@@ -140,6 +141,7 @@ const _aftBg = new THREE.Color(LATE_AFTERNOON_COLORS.bgFog);
 
 export function ClassroomCanvas({
   simRef,
+  randomRef,
   holdingWriteRef,
   hudRefs,
   audioRef,
@@ -417,7 +419,8 @@ export function ClassroomCanvas({
       const events = stepGameSim(
         sim,
         simDt,
-        holdingWriteRef.current
+        holdingWriteRef.current,
+        randomRef.current
       );
 
       // Process discrete events for audio + confetti + React state transition

@@ -71,6 +71,13 @@ import {
 } from './game/studentNames';
 import type { IntroLanguage } from './game/introAndEscape';
 import {
+  createChallengeRandom,
+  getTodayChallengeId,
+  loadDailyChallengeStats,
+  parseChallengeId,
+  recordDailyChallengeClear,
+} from './game/dailyChallenge';
+import {
   detectInitialGraphicsQuality,
   GRAPHICS_QUALITY_STORAGE_KEY,
   GraphicsQuality,
@@ -91,6 +98,11 @@ const getAutostartNameParam = () => {
   return sanitizeStudentName(
     new URLSearchParams(window.location.search).get('name') ?? ''
   );
+};
+
+const getChallengeFromUrl = () => {
+  if (typeof window === 'undefined') return null;
+  return parseChallengeId(new URLSearchParams(window.location.search).get('daily'));
 };
 
 const getInitialGraphicsQuality = (): GraphicsQuality => {
@@ -116,6 +128,11 @@ const getInitialGraphicsQuality = (): GraphicsQuality => {
 
 export default function App() {
   const initialStatus: GameStatus = hasAutostartParam() ? 'playing' : 'title';
+  const [dailyChallengeId, setDailyChallengeId] = useState<string | null>(getChallengeFromUrl);
+  const [dailyChallengeStats, setDailyChallengeStats] = useState(loadDailyChallengeStats);
+  const activeChallengeIdRef = useRef<string | null>(dailyChallengeId);
+  const pendingChallengeIdRef = useRef<string | null>(null);
+  const randomRef = useRef<() => number>(Math.random);
   const [savedStats, setSavedStats] = useState<PersistentStats>(() =>
     loadPersistentStats()
   );
@@ -174,8 +191,8 @@ export default function App() {
   const [playerName, setPlayerName] = useState<string>(() => {
     const autostartName = getAutostartNameParam();
     if (autostartName) return autostartName;
-    if (savedStats.playerName) return savedStats.playerName;
-    return hasAutostartParam() ? 'STUDENT' : '';
+    const savedName = sanitizeStudentName(savedStats.playerName ?? '');
+    return isValidPlayerName(savedName) ? savedName : 'STUDENT';
   });
   const [nameError, setNameError] = useState<string | null>(null);
   const playerNameInputRef = useRef<HTMLInputElement | null>(null);
@@ -200,6 +217,7 @@ export default function App() {
   const [showBrainWarning, setShowBrainWarning] = useState(false);
   const [coffeeCardOpen, setCoffeeCardOpen] = useState(false);
   const [coffeeCopied, setCoffeeCopied] = useState(false);
+  const [shareCopied, setShareCopied] = useState(false);
   const hasSeenBrainWarningRef = useRef(false);
   const [confirmResetStats, setConfirmResetStats] = useState(false);
   const [newlyUnlocked, setNewlyUnlocked] = useState<CosmeticItem[]>([]);
@@ -267,8 +285,16 @@ export default function App() {
     savePersistentStats(updated);
   }, []);
 
-  const startStageRun = useCallback((stageIdx: number, skipIntro = false) => {
-    const cleanName = sanitizeStudentName(playerNameRef.current);
+  const startStageRun = useCallback((
+    stageIdx: number,
+    skipIntro = false,
+    challengeId: string | null = null
+  ) => {
+    const cleanName = sanitizeStudentName(playerNameRef.current) || 'STUDENT';
+    if (!sanitizeStudentName(playerNameRef.current)) {
+      playerNameRef.current = cleanName;
+      setPlayerName(cleanName);
+    }
     if (!isValidPlayerName(cleanName)) {
       setNameError('Write your name first to enter the exam hall!');
       playerNameInputRef.current?.focus();
@@ -285,6 +311,10 @@ export default function App() {
     setNewlyUnlocked([]);
     setRunHistory([]);
     setMarksheetCopied(false);
+    setShareCopied(false);
+    activeChallengeIdRef.current = challengeId;
+    setDailyChallengeId(challengeId);
+    randomRef.current = challengeId ? createChallengeRandom(challengeId) : Math.random;
 
     const stats = savedStatsRef.current;
     const safeStage = Math.max(0, Math.min(stats.highestStageUnlocked, stageIdx));
@@ -295,7 +325,7 @@ export default function App() {
       simRef.current.fails,
       simRef.current.bestProgress,
       startStatus,
-      Math.random,
+      randomRef.current,
       stats.rageQuits,
       safeStage,
       stats.highestStageUnlocked,
@@ -314,16 +344,21 @@ export default function App() {
     }
   }, []);
 
-  const requestStartStageRun = useCallback((stageIdx: number) => {
-    const cleanName = sanitizeStudentName(playerNameRef.current);
+  const requestStartStageRun = useCallback((stageIdx: number, challengeId: string | null = null) => {
+    const cleanName = sanitizeStudentName(playerNameRef.current) || 'STUDENT';
+    if (!sanitizeStudentName(playerNameRef.current)) {
+      playerNameRef.current = cleanName;
+      setPlayerName(cleanName);
+    }
     if (!isValidPlayerName(cleanName)) {
       setNameError('Write your name first to enter the exam hall!');
       playerNameInputRef.current?.focus();
       return;
     }
     pendingStartStageRef.current = stageIdx;
+    pendingChallengeIdRef.current = challengeId;
     if (hasSeenBrainWarningRef.current) {
-      startStageRun(stageIdx, true);
+      startStageRun(stageIdx, true, challengeId);
       return;
     }
     setShowBrainWarning(true);
@@ -332,7 +367,7 @@ export default function App() {
   const confirmBrainWarning = useCallback(() => {
     setShowBrainWarning(false);
     hasSeenBrainWarningRef.current = true;
-    startStageRun(pendingStartStageRef.current, false);
+    startStageRun(pendingStartStageRef.current, false, pendingChallengeIdRef.current);
   }, [startStageRun]);
 
   const cancelBrainWarning = useCallback(() => {
@@ -340,11 +375,15 @@ export default function App() {
   }, []);
 
   const startFromTitle = useCallback(() => {
-    requestStartStageRun(0);
+    requestStartStageRun(0, dailyChallengeId);
+  }, [dailyChallengeId, requestStartStageRun]);
+
+  const startDailyChallenge = useCallback(() => {
+    requestStartStageRun(0, getTodayChallengeId());
   }, [requestStartStageRun]);
 
   const startOrRestartGame = useCallback(() => {
-    startStageRun(selectedStageIndex, true);
+    startStageRun(selectedStageIndex, true, activeChallengeIdRef.current);
   }, [selectedStageIndex, startStageRun]);
 
   const skipIntro = useCallback(() => {
@@ -362,7 +401,7 @@ export default function App() {
     audioRef.current.unlock();
     holdingWriteRef.current = false;
     setNewlyUnlocked([]);
-    const nextSim = createNextPaperSimState(simRef.current);
+    const nextSim = createNextPaperSimState(simRef.current, randomRef.current);
     simRef.current = nextSim;
     setSelectedStageIndex(nextSim.stageIndex);
     setActivePaperNumber(nextSim.paperNumber);
@@ -444,6 +483,12 @@ export default function App() {
     setActivePaperNumber(nextSnap.paperNumber);
 
     setUiStatus(nextSnap.status);
+
+    if (nextSnap.status === 'won' && nextSnap.isHigherMath && activeChallengeIdRef.current) {
+      setDailyChallengeStats(
+        recordDailyChallengeClear(activeChallengeIdRef.current, nextSnap.runScore)
+      );
+    }
 
     if (
       nextSnap.status !== 'won' &&
@@ -590,6 +635,10 @@ export default function App() {
     setFails(0);
     setBestProgress(0);
     setActiveStreak(0);
+    activeChallengeIdRef.current = null;
+    pendingChallengeIdRef.current = null;
+    randomRef.current = Math.random;
+    setDailyChallengeId(null);
     setConfirmResetStats(false);
     simRef.current = createInitialSimState(
       0,
@@ -657,7 +706,7 @@ export default function App() {
         ) {
           e.preventDefault();
           if (status === 'caught' || status === 'timeout') {
-            requestStartStageRun(0);
+            requestStartStageRun(0, activeChallengeIdRef.current);
           } else {
             startOrRestartGame();
           }
@@ -708,14 +757,14 @@ export default function App() {
         e.code === 'Enter'
       ) {
         e.preventDefault();
-        requestStartStageRun(0);
+        requestStartStageRun(0, activeChallengeIdRef.current);
         return;
       }
 
       if (status === 'won' && e.code === 'Enter') {
         e.preventDefault();
         if (simRef.current.isHigherMath) {
-          requestStartStageRun(0);
+          requestStartStageRun(0, activeChallengeIdRef.current);
         } else {
           advanceToNextPaper();
         }
@@ -852,6 +901,63 @@ export default function App() {
     }
   };
 
+  const handleShareChallenge = async () => {
+    const challengeId = activeChallengeIdRef.current ?? getTodayChallengeId();
+    const challengeUrl = new URL(window.location.href);
+    challengeUrl.searchParams.delete('autostart');
+    challengeUrl.searchParams.delete('name');
+    challengeUrl.searchParams.set('daily', challengeId);
+    const resultLine = uiStatus === 'won'
+      ? snapshot.isHigherMath
+        ? `Escaped all ${TOTAL_SUBJECTS} subjects!`
+        : `${snapshot.subjectName} cleared · streak ${snapshot.streak}`
+      : `${snapshot.stageName} · best ${Math.floor(snapshot.progress)}%`;
+    const shareText = `Sir Ghurlei Shesh! ${resultLine} · ${uiStatus === 'won' ? snapshot.runScore : snapshot.score} pts. Can you beat this challenge?`;
+
+    if (navigator.share) {
+      try {
+        await navigator.share({
+          title: 'Sir Ghurlei Shesh! — Daily Challenge',
+          text: shareText,
+          url: challengeUrl.toString(),
+        });
+        return;
+      } catch (error) {
+        if (error instanceof DOMException && error.name === 'AbortError') return;
+      }
+    }
+
+    const copyText = `${shareText}\n${challengeUrl.toString()}`;
+    let copied = false;
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(copyText);
+        copied = true;
+      }
+    } catch {
+      // Use the selection-based fallback below for older browsers/permissions.
+    }
+    if (!copied) {
+      const tempField = document.createElement('textarea');
+      tempField.value = copyText;
+      Object.assign(tempField.style, { position: 'fixed', left: '-9999px', top: '0' });
+      document.body.appendChild(tempField);
+      try {
+        tempField.focus();
+        tempField.select();
+        copied = document.execCommand('copy');
+      } catch {
+        copied = false;
+      } finally {
+        tempField.remove();
+      }
+    }
+    if (copied) {
+      setShareCopied(true);
+      window.setTimeout(() => setShareCopied(false), 1800);
+    }
+  };
+
   return (
     <div
       className="relative h-full w-full overflow-hidden select-none bg-[#0b0d12] text-[#f5efe6]"
@@ -868,6 +974,7 @@ export default function App() {
       {/* Isolated 3D WebGL Canvas */}
       <ClassroomCanvas
         simRef={simRef}
+        randomRef={randomRef}
         holdingWriteRef={holdingWriteRef}
         hudRefs={hudRefs}
         audioRef={audioRef}
@@ -1635,6 +1742,13 @@ export default function App() {
                   {savedStats.totalPoints}
                 </strong>
               </span>
+              <span aria-hidden="true" className="text-amber-500/40">
+                ·
+              </span>
+              <span data-testid="stat-daily-challenge">
+                Daily: <strong className="text-emerald-300 font-bold">{dailyChallengeStats.streak} day streak</strong>
+                <span className="text-amber-100/55"> · Best {dailyChallengeStats.bestScore}</span>
+              </span>
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
@@ -1789,18 +1903,17 @@ export default function App() {
                 htmlFor="player-name-input"
                 className="block text-xs font-bold uppercase tracking-wider text-amber-300/90 mb-1.5"
               >
-                Your Desk Nameplate <span className="text-amber-400">*</span>
+                Your Desk Nameplate <span className="text-amber-100/45 normal-case tracking-normal">(optional)</span>
               </label>
               <input
                 ref={playerNameInputRef}
                 id="player-name-input"
                 data-testid="player-name-input"
                 type="text"
-                required
                 maxLength={MAX_STUDENT_NAME_LENGTH}
                 value={playerName}
                 onChange={(e) => handlePlayerNameChange(e.target.value)}
-                placeholder="Type your name to unlock seat (e.g. Saad)..."
+                placeholder="STUDENT"
                 aria-invalid={nameError ? 'true' : 'false'}
                 className={`w-full rounded-lg border px-3.5 py-2.5 text-sm font-bold tracking-wide bg-[#10131c]/95 text-amber-50 placeholder:text-amber-200/35 placeholder:font-normal focus:outline-none transition-colors ${
                   nameError
@@ -1825,17 +1938,24 @@ export default function App() {
               <button
                 type="button"
                 data-start="true"
-                aria-disabled={!isValidPlayerName(playerName)}
+                aria-disabled="false"
                 onClick={startFromTitle}
-                className={`w-full min-w-0 justify-center px-4 py-3.5 rounded-lg text-center font-extrabold text-base tracking-wide uppercase transition-colors whitespace-normal cursor-pointer sm:w-auto sm:shrink-0 sm:px-7 ${
-                  isValidPlayerName(playerName)
-                    ? 'bg-amber-500 hover:bg-amber-400 active:translate-y-px text-[#0b0d12] shadow-[0_6px_24px_rgba(245,158,11,0.35)]'
-                    : 'border border-amber-500/40 bg-[#1a1e29]/90 text-amber-200/75 hover:border-amber-400'
-                }`}
+                className="w-full min-w-0 justify-center rounded-lg bg-amber-500 px-4 py-3.5 text-center text-base font-extrabold uppercase tracking-wide text-[#0b0d12] shadow-[0_6px_24px_rgba(245,158,11,0.35)] transition-colors hover:bg-amber-400 active:translate-y-px cursor-pointer sm:w-auto sm:shrink-0 sm:px-7"
               >
-                {isValidPlayerName(playerName)
-                  ? 'Enter Exam Hall'
-                  : 'Set Name & Enter Hall'}
+                {dailyChallengeId
+                  ? `Play Shared Challenge · ${dailyChallengeId}`
+                  : 'Enter Exam Hall'}
+              </button>
+
+              <button
+                type="button"
+                data-start="true"
+                data-testid="daily-challenge-btn"
+                onClick={startDailyChallenge}
+                className="inline-flex w-full min-w-0 items-center justify-center gap-2 rounded-lg border border-sky-400/35 bg-[#101a24]/95 px-4 py-3.5 text-center text-sm font-extrabold text-sky-100 transition-colors hover:border-sky-300 hover:bg-sky-900/45 cursor-pointer sm:w-auto sm:shrink-0"
+              >
+                <span aria-hidden="true">📅</span>
+                Today&apos;s Challenge · {getTodayChallengeId()}
               </button>
 
               <button
@@ -1858,6 +1978,9 @@ export default function App() {
                 How to Play
               </button>
             </div>
+            <p className="mt-3 max-w-xl text-center text-[11px] leading-relaxed text-amber-100/65 sm:text-left">
+              Quick controls: hold the on-screen button or Space to copy; release when Sir turns. No account needed.
+            </p>
           </div>
 
           {/* Flat bottom control hint */}
@@ -2404,12 +2527,21 @@ export default function App() {
               )}
 
             <div className="result-actions grid min-w-0 grid-cols-2 items-stretch gap-2.5 sm:flex sm:flex-wrap sm:items-center sm:gap-3">
+              <button
+                type="button"
+                data-testid="share-challenge-btn"
+                onClick={handleShareChallenge}
+                className="col-span-2 inline-flex min-h-12 min-w-0 items-center justify-center gap-2 rounded-lg border border-sky-400/35 bg-sky-500/10 px-3 py-3 text-sm font-extrabold text-sky-100 transition-colors hover:border-sky-300 hover:bg-sky-500/20 cursor-pointer sm:basis-full"
+              >
+                <Copy className="h-4 w-4" />
+                {shareCopied ? 'Challenge link copied!' : 'Share Run · Challenge a Friend'}
+              </button>
               {uiStatus === 'won' && snapshot.isHigherMath ? (
                 <button
                   type="button"
                   data-start="true"
                   data-testid="play-again-btn"
-                  onClick={() => requestStartStageRun(0)}
+                  onClick={() => requestStartStageRun(0, activeChallengeIdRef.current)}
                   className="col-span-2 min-h-12 min-w-0 py-3.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-[#09120e] font-extrabold text-sm uppercase tracking-wider whitespace-normal break-words cursor-pointer transition-colors sm:basis-full"
                 >
                   Play Again
@@ -2427,7 +2559,7 @@ export default function App() {
                 <button
                   type="button"
                   data-start="true"
-                  onClick={() => requestStartStageRun(0)}
+                  onClick={() => requestStartStageRun(0, activeChallengeIdRef.current)}
                   className="col-span-2 min-h-12 min-w-0 py-3.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-[#0b0d12] font-extrabold text-sm uppercase tracking-wider whitespace-normal break-words cursor-pointer transition-colors sm:basis-full"
                 >
                   New Run from Bangla (1/6)
