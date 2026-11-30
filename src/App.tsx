@@ -92,6 +92,7 @@ import {
   unlockAchievements,
 } from './game/achievements';
 import { uiText, UiTextKey } from './game/uiTranslations';
+import { loadLocalCareerStats, LocalCareerStats, recordLocalEscape, recordLocalRun, resetLocalCareerStats, saveLocalCareerStats } from './game/localCareerStats';
 
 const COFFEE_INFO_TEXT = '01643296147';
 const SUPPORT_NOTE_TEXT = 'Enjoying the exam hall chaos? Optional coffee support via bKash — sharing or feedback is also always welcome. ☕';
@@ -157,6 +158,7 @@ export default function App() {
   const [savedStats, setSavedStats] = useState<PersistentStats>(() =>
     loadPersistentStats()
   );
+  const [localCareerStats, setLocalCareerStats] = useState<LocalCareerStats>(loadLocalCareerStats);
   const [appSettings, setAppSettings] = useState<AppSettings>(loadAppSettings);
   const isMuted = appSettings.muted;
   const introLanguage = appSettings.language;
@@ -244,6 +246,7 @@ export default function App() {
   const [achievementsOpen, setAchievementsOpen] = useState(false);
   const [achievementProgress, setAchievementProgress] = useState<AchievementProgress>(loadAchievementProgress);
   const [newlyUnlockedAchievements, setNewlyUnlockedAchievements] = useState<AchievementId[]>([]);
+  const [achievementToast, setAchievementToast] = useState<AchievementId[]>([]);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [feedbackType, setFeedbackType] = useState<'bug' | 'idea' | 'other'>('idea');
   const [feedbackText, setFeedbackText] = useState('');
@@ -302,6 +305,8 @@ export default function App() {
   const prevUiStatusRef = useRef<GameStatus>(initialStatus);
   const savedStatsRef = useRef<PersistentStats>(savedStats);
   savedStatsRef.current = savedStats;
+  const localCareerStatsRef = useRef<LocalCareerStats>(localCareerStats);
+  localCareerStatsRef.current = localCareerStats;
   const appSettingsRef = useRef(appSettings);
   appSettingsRef.current = appSettings;
   const runFailedRef = useRef(false);
@@ -316,6 +321,18 @@ export default function App() {
   achievementProgressRef.current = achievementProgress;
 
   const t = (key: UiTextKey) => uiText(appSettings.language, key);
+  const localizeSubjectName = (name: string) => {
+    if (appSettings.language !== 'bn') return name;
+    const names: Record<string, string> = {
+      Bangla: 'বাংলা', English: 'ইংরেজি', Physics: 'পদার্থবিজ্ঞান',
+      Chemistry: 'রসায়ন', Biology: 'জীববিজ্ঞান', 'Higher Math': 'উচ্চতর গণিত',
+    };
+    return names[name] ?? name;
+  };
+  const localizeStageName = (paperNumber: number, subjectName: string) =>
+    appSettings.language === 'bn'
+      ? `বিষয় ${paperNumber}/${TOTAL_SUBJECTS} · ${localizeSubjectName(subjectName)}`
+      : `Subject ${paperNumber}/${TOTAL_SUBJECTS} · ${subjectName}`;
 
   const updateAppSettings = useCallback((patch: Partial<AppSettings>) => {
     setAppSettings((previous) => {
@@ -323,6 +340,13 @@ export default function App() {
       saveAppSettings(next);
       return next;
     });
+  }, []);
+
+  const updateLocalCareerStats = useCallback((update: (current: LocalCareerStats) => LocalCareerStats) => {
+    const next = update(localCareerStatsRef.current);
+    localCareerStatsRef.current = next;
+    setLocalCareerStats(next);
+    saveLocalCareerStats(next);
   }, []);
 
   const handleHaptic = useCallback((pattern: number | number[]) => {
@@ -334,6 +358,17 @@ export default function App() {
     audioRef.current.setVolume(appSettings.volume);
     audioRef.current.setMuted(appSettings.muted);
   }, [appSettings.volume, appSettings.muted]);
+
+  useEffect(() => {
+    if (newlyUnlockedAchievements.length === 0) return;
+    setAchievementToast(newlyUnlockedAchievements);
+    const timer = window.setTimeout(() => setAchievementToast([]), 4500);
+    return () => window.clearTimeout(timer);
+  }, [newlyUnlockedAchievements]);
+
+  useEffect(() => {
+    if (hasAutostartParam()) updateLocalCareerStats(recordLocalRun);
+  }, [updateLocalCareerStats]);
 
   useEffect(() => {
     const syncConnection = () => setIsOnline(navigator.onLine);
@@ -418,7 +453,7 @@ export default function App() {
       setPlayerName(cleanName);
     }
     if (!isValidPlayerName(cleanName)) {
-      setNameError('Write your name first to enter the exam hall!');
+      setNameError(appSettingsRef.current.language === 'bn' ? 'হলে ঢুকতে আগে নাম লিখে নাও।' : 'Enter a name before entering the exam hall.');
       playerNameInputRef.current?.focus();
       return;
     }
@@ -442,6 +477,7 @@ export default function App() {
       runPassedPapersRef.current.clear();
       runPaperStarsRef.current.clear();
       runPaperCloseCallsRef.current.clear();
+      updateLocalCareerStats(recordLocalRun);
     }
 
     const stats = savedStatsRef.current;
@@ -470,7 +506,7 @@ export default function App() {
     if (document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
     }
-  }, []);
+  }, [updateLocalCareerStats]);
 
   const requestStartStageRun = useCallback((stageIdx: number) => {
     const cleanName = sanitizeStudentName(playerNameRef.current) || 'STUDENT';
@@ -479,7 +515,7 @@ export default function App() {
       setPlayerName(cleanName);
     }
     if (!isValidPlayerName(cleanName)) {
-      setNameError('Write your name first to enter the exam hall!');
+      setNameError(appSettingsRef.current.language === 'bn' ? 'হলে ঢুকতে আগে নাম লিখে নাও।' : 'Enter a name before entering the exam hall.');
       playerNameInputRef.current?.focus();
       return;
     }
@@ -640,6 +676,10 @@ export default function App() {
         achievementProgressRef.current = unlocked.progress;
         setAchievementProgress(unlocked.progress);
         setNewlyUnlockedAchievements(unlocked.newlyUnlocked);
+        setAchievementToast(unlocked.newlyUnlocked);
+      }
+      if (nextSnap.isHigherMath && fullRunEligibleRef.current && runPassedPapersRef.current.size === TOTAL_SUBJECTS) {
+        updateLocalCareerStats((current) => recordLocalEscape(current, nextSnap.runScore, nextSnap.totalRunTime));
       }
     }
 
@@ -688,7 +728,7 @@ export default function App() {
     setSavedStats(nextStats);
     savePersistentStats(nextStats);
     simRef.current.highestUnlockedLevel = nextStats.highestStageUnlocked;
-  }, [handleHaptic]);
+  }, [handleHaptic, updateLocalCareerStats]);
 
   const closeTutorialAndPlay = useCallback(() => {
     setShowTutorial(false);
@@ -791,6 +831,9 @@ export default function App() {
 
   const handleResetSavedStats = useCallback(() => {
     const fresh = resetPersistentStats();
+    const freshLocalStats = resetLocalCareerStats();
+    localCareerStatsRef.current = freshLocalStats;
+    setLocalCareerStats(freshLocalStats);
     setSavedStats(fresh);
     setPlayerName('');
     setNameError(null);
@@ -871,7 +914,9 @@ export default function App() {
   const handleShareResult = async () => {
     const score = snapshot.runScore;
     const clearTime = `${snapshot.totalRunTime.toFixed(1)}s`;
-    const resultText = `Sir Ghurlei Shesh! — 6/6 subjects cleared\nScore: ${score} · Clear time: ${clearTime}\nCan you escape the exam hall too?`;
+    const resultText = appSettings.language === 'bn'
+      ? `স্যার ঘুরলেই শেষ! — ৬/৬ বিষয় শেষ\nস্কোর: ${score} · সময়: ${clearTime}\nতুমিও কি পালাতে পারবে?`
+      : `Sir Ghurlei Shesh! — 6/6 subjects cleared\nScore: ${score} · Clear time: ${clearTime}\nCan you escape the exam hall too?`;
     setShareMessage('');
     try {
       const canvas = document.createElement('canvas');
@@ -891,24 +936,29 @@ export default function App() {
       ctx.textAlign = 'center';
       ctx.fillStyle = '#fbbf24';
       ctx.font = '700 34px system-ui, sans-serif';
-      ctx.fillText('SIR GHURLEI SHESH!', 540, 210);
+      ctx.fillText(appSettings.language === 'bn' ? 'স্যার ঘুরলেই শেষ!' : 'SIR GHURLEI SHESH!', 540, 210);
       ctx.fillStyle = '#fff7ed';
       ctx.font = '900 68px system-ui, sans-serif';
-      ctx.fillText('EXAM HALL ESCAPED', 540, 355);
+      ctx.fillText(appSettings.language === 'bn' ? 'পরীক্ষার হল থেকে পালালে' : 'EXAM HALL ESCAPED', 540, 355);
       ctx.fillStyle = '#34d399';
       ctx.font = '800 48px system-ui, sans-serif';
-      ctx.fillText('6 / 6 SUBJECTS CLEARED', 540, 455);
+      ctx.fillText(appSettings.language === 'bn' ? '৬ / ৬ বিষয় শেষ' : '6 / 6 SUBJECTS CLEARED', 540, 455);
+      ctx.fillStyle = '#fbbf24';
+      ctx.font = '900 40px system-ui, sans-serif';
+      ctx.fillText(`★ ${runStarsRef.current} / 18`, 540, 535);
+      ctx.font = '700 28px system-ui, sans-serif';
+      ctx.fillText(appSettings.language === 'bn' ? `${runCloseCallsRef.current} বার অল্পের জন্য বাঁচা` : `${runCloseCallsRef.current} CLOSE CALLS`, 540, 590);
       ctx.fillStyle = '#f8fafc';
       ctx.font = '700 42px system-ui, sans-serif';
-      ctx.fillText(`SCORE  ${score.toLocaleString()}`, 540, 650);
-      ctx.fillText(`CLEAR TIME  ${clearTime}`, 540, 730);
+      ctx.fillText(`${appSettings.language === 'bn' ? 'স্কোর' : 'SCORE'}  ${score.toLocaleString()}`, 540, 690);
+      ctx.fillText(`${appSettings.language === 'bn' ? 'সময়' : 'CLEAR TIME'}  ${clearTime}`, 540, 770);
       ctx.fillStyle = '#fde68a';
       ctx.font = '600 30px system-ui, sans-serif';
       ctx.fillText('Bangla  ·  English  ·  Physics', 540, 900);
       ctx.fillText('Chemistry  ·  Biology  ·  Higher Math', 540, 955);
       ctx.fillStyle = '#cbd5e1';
       ctx.font = '500 28px system-ui, sans-serif';
-      ctx.fillText('Can you escape the exam hall too?', 540, 1135);
+      ctx.fillText(appSettings.language === 'bn' ? 'তুমিও কি পরীক্ষার হল থেকে পালাতে পারবে?' : 'Can you escape the exam hall too?', 540, 1135);
       ctx.fillStyle = '#94a3b8';
       ctx.font = '500 22px system-ui, sans-serif';
       ctx.fillText('sirghurleishesh.vercel.app', 540, 1210);
@@ -1197,6 +1247,9 @@ export default function App() {
   return (
     <div
       className="relative h-full w-full overflow-hidden select-none bg-[#0b0d12] text-[#f5efe6]"
+      data-large-text={appSettings.largeText}
+      data-reduce-motion={appSettings.reduceMotion}
+      data-high-contrast={appSettings.highContrast}
       onPointerDown={handleViewportPointerDown}
       onPointerUp={handleViewportPointerUp}
       onPointerCancel={handleViewportPointerUp}
@@ -1223,25 +1276,37 @@ export default function App() {
         graphicsQuality={graphicsQuality}
         theme={appSettings.theme}
         onHaptic={handleHaptic}
+        reduceMotion={appSettings.reduceMotion}
       />
+
+      {achievementToast.length > 0 && (
+        <div role="status" aria-live="polite" data-testid="achievement-toast" className="pointer-events-auto fixed left-1/2 top-[calc(env(safe-area-inset-top)+0.75rem)] z-[100] w-[min(22rem,calc(100vw-1.5rem))] -translate-x-1/2 rounded-xl border border-amber-300/50 bg-[#11151d]/95 px-3 py-2.5 text-center shadow-xl backdrop-blur sm:left-auto sm:right-4 sm:top-4 sm:translate-x-0">
+          <p className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-amber-300">{appSettings.language === 'bn' ? 'নতুন অর্জন!' : 'Achievement unlocked!'}</p>
+          {achievementToast.map((id) => {
+            const item = ACHIEVEMENTS.find((achievement) => achievement.id === id);
+            const key = ({ first_escape: 'firstEscape', no_fail_escape: 'noFailEscape', star_scholar: 'starScholar', close_call_pro: 'closeCallPro' } as const)[id];
+            return item ? <p key={id} className="mt-1 text-sm font-black text-amber-50">{item.icon} {t(key)}</p> : null;
+          })}
+        </div>
+      )}
 
       {/* Optional support card; it only opens after a deliberate click. */}
       <div className="pointer-events-none fixed bottom-[calc(env(safe-area-inset-bottom)+6.5rem)] right-3 z-[80] sm:bottom-5 sm:right-5">
         {coffeeCardOpen && (
           <section
             role="dialog"
-            aria-label="Coffee support note"
+            aria-label={appSettings.language === 'bn' ? 'কফি সহায়তার তথ্য' : 'Coffee support note'}
             className="pointer-events-auto absolute bottom-12 right-0 w-[min(19rem,calc(100vw-1.5rem))] rounded-xl border border-amber-400/25 bg-[#11151d]/95 p-3.5 text-left shadow-2xl backdrop-blur-md sm:bottom-12 sm:p-4"
           >
             <div className="mb-2 flex items-start justify-between gap-3">
               <div>
-                <h2 className="text-sm font-extrabold text-amber-100">Buy Me a Coffee ☕</h2>
-                <p className="mt-1 text-xs leading-relaxed text-amber-100/70">{SUPPORT_NOTE_TEXT}</p>
+                <h2 className="text-sm font-extrabold text-amber-100">{appSettings.language === 'bn' ? 'কফি দিয়ে সহায়তা ☕' : 'Buy Me a Coffee ☕'}</h2>
+                <p className="mt-1 text-xs leading-relaxed text-amber-100/70">{appSettings.language === 'bn' ? 'গেমটা ভালো লাগলে চাইলে কফি দিয়ে সহায়তা করতে পারো। শেয়ার বা মতামতও স্বাগত!' : SUPPORT_NOTE_TEXT}</p>
               </div>
               <button
                 type="button"
                 data-utility-btn="true"
-                aria-label="Close coffee card"
+                aria-label={t('close')}
                 onClick={() => setCoffeeCardOpen(false)}
                 className="-mr-1 -mt-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-amber-100/60 hover:bg-white/5 hover:text-amber-100"
               >
@@ -1249,7 +1314,7 @@ export default function App() {
               </button>
             </div>
             <div className="mb-2 flex items-center gap-2 rounded-lg border border-white/10 bg-black/25 px-2.5 py-2">
-              <span className="shrink-0 rounded-md border border-amber-300/20 bg-amber-300/10 px-1.5 py-1 text-[9px] font-bold uppercase tracking-wider text-amber-100/65">Support info</span>
+              <span className="shrink-0 rounded-md border border-amber-300/20 bg-amber-300/10 px-1.5 py-1 text-[9px] font-bold uppercase tracking-wider text-amber-100/65">{appSettings.language === 'bn' ? 'সহায়তার তথ্য' : 'Support info'}</span>
               <span className="min-w-0 break-all font-mono text-[11px] text-amber-100/55">{COFFEE_INFO_TEXT || 'Optional info can be added here.'}</span>
             </div>
             <div className="flex items-center gap-2">
@@ -1260,9 +1325,9 @@ export default function App() {
                 className="inline-flex min-h-9 flex-1 items-center justify-center gap-1.5 rounded-lg border border-amber-400/25 bg-amber-500/10 px-3 py-2 text-xs font-bold text-amber-100 hover:bg-amber-500/20"
               >
                 <Copy className="h-3.5 w-3.5" />
-                {coffeeCopied ? 'Copied' : 'Copy info'}
+              {coffeeCopied ? t('copied') : appSettings.language === 'bn' ? 'তথ্য কপি' : 'Copy info'}
               </button>
-              <span className="text-[10px] text-amber-100/45">Optional</span>
+              <span className="text-[10px] text-amber-100/45">{appSettings.language === 'bn' ? 'ঐচ্ছিক' : 'Optional'}</span>
             </div>
           </section>
         )}
@@ -1502,8 +1567,8 @@ export default function App() {
                 <button
                   type="button"
                   data-utility-btn="true"
-                  aria-label={`Graphics quality: ${graphicsQuality}. Change quality`}
-                  title="Change Graphics Quality"
+                  aria-label={appSettings.language === 'bn' ? `গ্রাফিক্সের মান: ${graphicsQuality}. বদলাতে চাপ দাও` : `Graphics quality: ${graphicsQuality}. Change quality`}
+                  title={appSettings.language === 'bn' ? 'গ্রাফিক্সের মান বদলাও' : 'Change Graphics Quality'}
                   onClick={(e) => {
                     e.currentTarget.blur();
                     cycleGraphicsMode();
@@ -1516,10 +1581,10 @@ export default function App() {
                   type="button"
                   data-utility-btn="true"
                   tabIndex={-1}
-                  aria-label={
-                    uiStatus === 'paused' ? 'Resume game (P)' : 'Pause game (P)'
-                  }
-                  title={uiStatus === 'paused' ? 'Resume (P)' : 'Pause (P)'}
+                  aria-label={appSettings.language === 'bn'
+                    ? (uiStatus === 'paused' ? 'গেম চালু করো (P)' : 'বিরতি দাও (P)')
+                    : (uiStatus === 'paused' ? 'Resume game (P)' : 'Pause game (P)')}
+                  title={appSettings.language === 'bn' ? (uiStatus === 'paused' ? 'আবার শুরু (P)' : 'বিরতি (P)') : (uiStatus === 'paused' ? 'Resume (P)' : 'Pause (P)')}
                   onClick={(e) => {
                     e.currentTarget.blur();
                     togglePause();
@@ -1536,8 +1601,8 @@ export default function App() {
                   type="button"
                   data-utility-btn="true"
                   tabIndex={-1}
-                  aria-label="Restart current subject (R)"
-                  title="Restart Current Subject (R)"
+                  aria-label={appSettings.language === 'bn' ? 'এই বিষয় আবার শুরু (R)' : 'Restart current subject (R)'}
+                  title={appSettings.language === 'bn' ? 'বিষয় আবার শুরু (R)' : 'Restart Current Subject (R)'}
                   onClick={(e) => {
                     e.currentTarget.blur();
                     startOrRestartGame();
@@ -1550,8 +1615,8 @@ export default function App() {
                   type="button"
                   data-utility-btn="true"
                   tabIndex={-1}
-                  aria-label="How to Play"
-                  title="How to Play"
+                  aria-label={t('howToPlay')}
+                  title={t('howToPlay')}
                   onClick={(e) => {
                     e.currentTarget.blur();
                     openTutorialFromHud();
@@ -1564,8 +1629,8 @@ export default function App() {
                   type="button"
                   data-utility-btn="true"
                   tabIndex={-1}
-                  aria-label="Quit to title"
-                  title="Quit to Title"
+                  aria-label={appSettings.language === 'bn' ? 'শিরোনামে ফিরে যাও' : 'Quit to title'}
+                  title={t('backTitle')}
                   onClick={(e) => {
                     e.currentTarget.blur();
                     returnToTitle();
@@ -1583,7 +1648,7 @@ export default function App() {
                 <div className="flex items-center justify-between gap-2 sm:gap-4 mb-1.5 sm:mb-2">
                   <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
                     <span className="text-[11px] sm:text-xs font-semibold tracking-wide text-amber-200/90 truncate">
-                      {currentPaperCfg.stageName}
+                      {localizeStageName(activePaperNumber, currentPaperCfg.subjectName)}
                     </span>
                     {currentPaperCfg.isHigherMath && (
                       <span className="rounded border border-red-500/55 bg-red-500/15 px-1.5 py-0.5 text-[9px] sm:text-[10px] font-extrabold uppercase tracking-wider text-red-300 shrink-0">
@@ -1611,7 +1676,7 @@ export default function App() {
                   <div>
                     <div className="flex items-center justify-between gap-2 mb-1">
                       <span className="text-[11px] font-bold tracking-wider text-amber-300/85">
-                        Assignment
+                        {appSettings.language === 'bn' ? 'লেখার অগ্রগতি' : 'Assignment'}
                       </span>
                       <span
                         ref={(el) => {
@@ -1627,7 +1692,7 @@ export default function App() {
                       <div
                         className="absolute top-0 bottom-0 right-0 bg-red-500/15 border-l border-red-500/50"
                         style={{ width: `${trapWidthPct}%` }}
-                        title="Danger Trap Zone"
+                        title={appSettings.language === 'bn' ? 'বিপদের অঞ্চল' : 'Danger Trap Zone'}
                       />
                       <div
                         ref={(el) => {
@@ -1650,7 +1715,7 @@ export default function App() {
                   >
                     <div className="flex items-center justify-between gap-2 mb-1">
                       <span className="text-[11px] font-bold tracking-wider text-sky-300/85 group-data-[danger=true]:text-red-400">
-                        <span className="sm:hidden">Noise</span><span className="hidden sm:inline">Noise / Suspicion</span>
+                        <span className="sm:hidden">{appSettings.language === 'bn' ? 'শব্দ' : 'Noise'}</span><span className="hidden sm:inline">{appSettings.language === 'bn' ? 'শব্দ / সন্দেহ' : 'Noise / Suspicion'}</span>
                       </span>
                       <span
                         ref={(el) => {
@@ -1667,7 +1732,7 @@ export default function App() {
                       <div
                         className="absolute top-0 bottom-0 right-0 bg-red-500/15 border-l border-red-500/65"
                         style={{ width: `${100 - NOISE_DANGER_THRESHOLD}%` }}
-                        title="Sir Hears Above 75%"
+                        title={appSettings.language === 'bn' ? '৭৫% এর বেশি হলে স্যার শুনতে পায়' : 'Sir Hears Above 75%'}
                       />
                       <div
                         ref={(el) => {
@@ -1918,11 +1983,11 @@ export default function App() {
                 data-testid="mobile-hold-pad"
                 className="pointer-events-auto min-h-14 w-full touch-none select-none rounded-xl border-2 border-amber-400/60 bg-[#12151d]/90 px-3 py-3 text-center text-xs font-black uppercase tracking-[0.1em] text-amber-100 shadow-[0_0_24px_rgba(245,158,11,0.25)] transition-colors active:scale-[0.99] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-200 data-[holding=true]:border-emerald-400 data-[holding=true]:bg-emerald-500/25 data-[holding=true]:text-emerald-200 data-[holding=true]:shadow-[0_0_28px_rgba(16,185,129,0.4)] cursor-pointer"
               >
-                PRESS &amp; HOLD TO PEEK + COPY · RELEASE TO STOP
+                {appSettings.language === 'bn' ? 'চেপে ধরে উঁকি দাও · থামতে ছেড়ে দাও' : 'PRESS & HOLD TO PEEK + COPY · RELEASE TO STOP'}
               </button>
             </div>
             <p className="desktop-control-hint hidden sm:block rounded px-3 py-0.5 bg-[#0b0d12]/70 text-xs font-medium tracking-[0.12em] uppercase text-amber-100/80">
-              Hold Space or Left-Click to Peek &amp; Copy · Release to Freeze · R Instant Restart
+              {appSettings.language === 'bn' ? 'Space বা মাউস চেপে খাতা দেখো · থামতে ছেড়ে দাও · R আবার শুরু' : 'Hold Space or Left-Click to Peek & Copy · Release to Freeze · R Instant Restart'}
             </p>
           </div>
         </div>
@@ -1938,7 +2003,7 @@ export default function App() {
               data-testid="title-career-stats"
             >
               <span>
-                Best Streak:{' '}
+                {appSettings.language === 'bn' ? 'সেরা টানা জয়:' : 'Best Streak:'}{' '}
                 <strong className="text-amber-300 font-bold" data-testid="stat-best-streak">
                   {savedStats.bestStreak}
                 </strong>
@@ -1947,7 +2012,7 @@ export default function App() {
                 ·
               </span>
               <span>
-                Best Fail %:{' '}
+                {appSettings.language === 'bn' ? 'সেরা ব্যর্থতার অগ্রগতি:' : 'Best Fail %:'}{' '}
                 <strong className="text-amber-200 font-bold" data-testid="stat-best-fail">
                   {savedStats.highestFailedProgress}%
                 </strong>
@@ -1956,7 +2021,7 @@ export default function App() {
                 ·
               </span>
               <span>
-                Papers Done:{' '}
+                {appSettings.language === 'bn' ? 'শেষ করা খাতা:' : 'Papers Done:'}{' '}
                 <strong className="text-emerald-300 font-bold" data-testid="stat-papers-done">
                   {savedStats.totalPapersCompleted}
                 </strong>
@@ -1965,7 +2030,7 @@ export default function App() {
                 ·
               </span>
               <span>
-                Total Caught:{' '}
+                {appSettings.language === 'bn' ? 'ধরা পড়া:' : 'Total Caught:'}{' '}
                 <strong className="text-red-300 font-bold" data-testid="stat-total-caught">
                   {savedStats.totalCaught}
                 </strong>
@@ -1974,7 +2039,7 @@ export default function App() {
                 ·
               </span>
               <span>
-                Points:{' '}
+                {appSettings.language === 'bn' ? 'পয়েন্ট:' : 'Points:'}{' '}
                 <strong className="text-amber-400 font-bold" data-testid="stat-total-points">
                   {savedStats.totalPoints}
                 </strong>
@@ -1982,7 +2047,7 @@ export default function App() {
             </div>
 
             <div className="min-w-0 text-[11px] font-semibold tabular-nums text-amber-100/75 sm:hidden">
-              Best streak <strong className="text-amber-300">{savedStats.bestStreak}</strong>
+              {appSettings.language === 'bn' ? 'সেরা জয়' : 'Best streak'} <strong className="text-amber-300">{savedStats.bestStreak}</strong>
               <span className="mx-1.5 text-amber-500/40">·</span>
               <strong className="text-amber-300">{savedStats.totalPoints.toLocaleString()} pts</strong>
             </div>
@@ -1994,7 +2059,7 @@ export default function App() {
                   onClick={() => setConfirmResetStats(true)}
                   className="px-3 py-2 rounded-lg border border-white/10 bg-[#12151d]/85 text-xs font-medium text-amber-100/65 hover:text-amber-200 hover:border-white/25 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  Reset Stats
+                  {appSettings.language === 'bn' ? 'সব হিসাব মুছো' : 'Reset Stats'}
                 </button>
               ) : (
                 <div className="flex items-center gap-1.5">
@@ -2004,14 +2069,14 @@ export default function App() {
                     onClick={handleResetSavedStats}
                     className="px-3 py-2 rounded-lg bg-red-600 hover:bg-red-500 text-xs font-bold text-white whitespace-nowrap shrink-0 cursor-pointer"
                   >
-                    Confirm Reset
+                    {appSettings.language === 'bn' ? 'নিশ্চিত করো' : 'Confirm Reset'}
                   </button>
                   <button
                     type="button"
                     onClick={() => setConfirmResetStats(false)}
                     className="px-2.5 py-2 rounded-lg border border-white/15 bg-[#12151d]/90 text-xs text-amber-100/80 whitespace-nowrap shrink-0 cursor-pointer"
                   >
-                    Cancel
+                    {appSettings.language === 'bn' ? 'বাতিল' : 'Cancel'}
                   </button>
                 </div>
               )}
@@ -2149,7 +2214,7 @@ export default function App() {
                 maxLength={MAX_STUDENT_NAME_LENGTH}
                 value={playerName}
                 onChange={(e) => handlePlayerNameChange(e.target.value)}
-                placeholder="STUDENT"
+                placeholder={appSettings.language === 'bn' ? 'শিক্ষার্থী' : 'STUDENT'}
                 aria-invalid={nameError ? 'true' : 'false'}
                 className={`w-full rounded-lg border px-3.5 py-2.5 text-sm font-bold tracking-wide bg-[#10131c]/95 text-amber-50 placeholder:text-amber-200/35 placeholder:font-normal focus:outline-none transition-colors ${
                   nameError
@@ -2188,7 +2253,7 @@ export default function App() {
                 className="inline-flex w-full min-w-0 items-center justify-center gap-2 px-4 py-3.5 rounded-lg border border-amber-500/35 bg-[#12151d]/92 hover:border-amber-400 text-amber-100 font-bold text-sm text-center whitespace-normal transition-colors cursor-pointer sm:w-auto sm:shrink-0 sm:px-5"
               >
                 <SlidersHorizontal className="w-4 h-4 text-amber-400" />
-                Desk Store ({availablePoints.toLocaleString()} PTS)
+                {appSettings.language === 'bn' ? `ডেস্ক স্টোর (${availablePoints.toLocaleString()} পয়েন্ট)` : `Desk Store (${availablePoints.toLocaleString()} PTS)`}
               </button>
 
               <button
@@ -2247,7 +2312,14 @@ export default function App() {
               </div>
             </div>
             <p className="mt-3 max-w-xl text-center text-[11px] leading-relaxed text-amber-100/65 sm:text-left">
-              Quick controls: hold the on-screen button or Space to copy; release when Sir turns. No account needed.
+              {appSettings.language === 'bn'
+                ? 'দ্রুত নিয়ম: বড় বোতাম বা Space চেপে লিখো; স্যার ঘুরলে ছেড়ে দাও। অ্যাকাউন্ট লাগবে না।'
+                : 'Quick controls: hold the on-screen button or Space to copy; release when Sir turns. No account needed.'}
+            </p>
+            <p data-testid="local-career-stats" className="mt-2 text-center text-[11px] font-semibold tabular-nums text-emerald-100/75 sm:text-left">
+              {appSettings.language === 'bn'
+                ? `তোমার রান ${localCareerStats.runsStarted} · সেরা ৬/৬ স্কোর ${localCareerStats.bestEscapeScore.toLocaleString()}${localCareerStats.bestClearTime ? ` · দ্রুততম ${localCareerStats.bestClearTime.toFixed(1)}s` : ''} · শুধু এই ডিভাইসে সেভ`
+                : `Your runs ${localCareerStats.runsStarted} · Best 6/6 score ${localCareerStats.bestEscapeScore.toLocaleString()}${localCareerStats.bestClearTime ? ` · Fastest ${localCareerStats.bestClearTime.toFixed(1)}s` : ''} · Saved only on this device`}
             </p>
             <p
               role="status"
@@ -2256,18 +2328,18 @@ export default function App() {
             >
               {offlineReady
                 ? isOnline
-                  ? '✓ Offline play is ready on this device'
-                  : 'Offline mode · saved on this device'
+                  ? (appSettings.language === 'bn' ? '✓ অফলাইন খেলা প্রস্তুত' : '✓ Offline play is ready on this device')
+                  : (appSettings.language === 'bn' ? 'অফলাইন মোড · এই ডিভাইসে সেভ' : 'Offline mode · saved on this device')
                 : isOnline
-                  ? 'Preparing offline play… keep this page open briefly'
-                  : 'Connect once to prepare offline play'}
+                  ? (appSettings.language === 'bn' ? 'অফলাইন খেলা তৈরি হচ্ছে… একটু অপেক্ষা করো' : 'Preparing offline play… keep this page open briefly')
+                  : (appSettings.language === 'bn' ? 'অফলাইন খেলার জন্য একবার ইন্টারনেটে যুক্ত হও' : 'Connect once to prepare offline play')}
             </p>
           </div>
 
           {/* Flat bottom control hint */}
           <div className="text-center">
             <p className="mx-auto max-w-3xl text-[10px] leading-relaxed font-medium tracking-[0.08em] sm:text-xs sm:tracking-[0.14em] uppercase text-amber-100/65">
-              Hold Space or Left-Click to Peek &amp; Copy · Release to Freeze · R Instant Restart · M Mute
+              {appSettings.language === 'bn' ? 'Space বা মাউস চেপে খাতা দেখো · থামতে ছেড়ে দাও · R আবার শুরু · M সাউন্ড' : 'Hold Space or Left-Click to Peek & Copy · Release to Freeze · R Instant Restart · M Mute'}
             </p>
           </div>
         </div>
@@ -2279,26 +2351,26 @@ export default function App() {
           <div
             role="dialog"
             aria-modal="true"
-            aria-label="Desk Store & Loadout"
+            aria-label={appSettings.language === 'bn' ? 'ডেস্ক স্টোর ও সাজসজ্জা' : 'Desk Store & Loadout'}
             data-testid="cosmetics-modal"
             className="w-full max-w-2xl rounded-xl border border-amber-500/35 bg-[#12151d] p-6 shadow-2xl max-h-[88vh] overflow-y-auto"
           >
             <div className="flex items-center justify-between gap-4 pb-4 border-b border-white/10">
               <div>
                 <h2 className="text-xl font-extrabold text-amber-100">
-                  Desk Store &amp; Loadout
+                  {appSettings.language === 'bn' ? 'ডেস্ক স্টোর ও সাজসজ্জা' : 'Desk Store & Loadout'}
                 </h2>
                 <p className="text-xs text-amber-200/70 tabular-nums mt-0.5">
-                  Spendable Balance:{' '}
+                  {appSettings.language === 'bn' ? 'খরচযোগ্য পয়েন্ট:' : 'Spendable Balance:'}{' '}
                   <strong className="text-emerald-300">
                     {availablePoints.toLocaleString()} PTS
                   </strong>{' '}
-                  · Career: {savedStats.totalPoints.toLocaleString()} PTS — clears &amp; close calls pay real points!
+                  · {appSettings.language === 'bn' ? `মোট অর্জিত: ${savedStats.totalPoints.toLocaleString()} পয়েন্ট — বিষয় শেষ ও bonus থেকে পয়েন্ট পাও!` : `Career: ${savedStats.totalPoints.toLocaleString()} PTS — clears & close calls pay real points!`}
                 </p>
               </div>
               <button
                 type="button"
-                aria-label="Close Desk Store"
+                aria-label={t('close')}
                 onClick={() => setShowLoadout(false)}
                 className="flex h-9 w-9 items-center justify-center rounded-lg border border-white/15 text-amber-100/80 hover:border-amber-400 hover:text-amber-300 cursor-pointer"
               >
@@ -2309,7 +2381,7 @@ export default function App() {
             <div className="space-y-5 mt-5">
               <div>
                 <h3 className="text-xs font-bold uppercase tracking-wider text-emerald-300/90 mb-2.5">
-                  Active Exam Tools (Consumables)
+                  {appSettings.language === 'bn' ? 'পরীক্ষার সরঞ্জাম' : 'Active Exam Tools (Consumables)'}
                 </h3>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                   {POWER_UP_ITEMS.map((pu) => {
@@ -2344,7 +2416,7 @@ export default function App() {
                         </div>
                         {maxed ? (
                           <span className="text-[10px] font-extrabold uppercase text-emerald-300 shrink-0">
-                            Max
+                            {appSettings.language === 'bn' ? 'সর্বোচ্চ' : 'Max'}
                           </span>
                         ) : canBuy ? (
                           <span className="rounded bg-emerald-500 px-2 py-1 text-[10px] font-extrabold uppercase tracking-wider text-[#07150f] shrink-0">
@@ -2363,19 +2435,19 @@ export default function App() {
 
               {[
                 {
-                  title: 'Pen Style',
+                  title: appSettings.language === 'bn' ? 'কলমের ধরন' : 'Pen Style',
                   category: 'pen' as const,
                   items: PEN_STYLES,
                   equippedId: savedStats.equipped.penId,
                 },
                 {
-                  title: 'Notebook Cover',
+                  title: appSettings.language === 'bn' ? 'খাতার মলাট' : 'Notebook Cover',
                   category: 'cover' as const,
                   items: COVER_STYLES,
                   equippedId: savedStats.equipped.coverId,
                 },
                 {
-                  title: 'Desk Companion',
+                  title: appSettings.language === 'bn' ? 'ডেস্ক সঙ্গী' : 'Desk Companion',
                   category: 'deskItem' as const,
                   items: DESK_ITEMS,
                   equippedId: savedStats.equipped.deskItemId,
@@ -2432,7 +2504,7 @@ export default function App() {
                               <div className="text-[11px] opacity-75 truncate">
                                 {owned
                                   ? item.description
-                                  : `Price: ${item.unlockPoints.toLocaleString()} PTS`}
+                                  : appSettings.language === 'bn' ? `দাম: ${item.unlockPoints.toLocaleString()} পয়েন্ট` : `Price: ${item.unlockPoints.toLocaleString()} PTS`}
                               </div>
                             </div>
                           </div>
@@ -2440,11 +2512,11 @@ export default function App() {
                             <Check className="w-4 h-4 text-amber-400 shrink-0" />
                           ) : owned ? (
                             <span className="text-[10px] font-bold uppercase tracking-wider text-amber-300/80 shrink-0">
-                              Equip
+                              {appSettings.language === 'bn' ? 'লাগাও' : 'Equip'}
                             </span>
                           ) : affordable ? (
                             <span className="rounded bg-emerald-500 px-2 py-1 text-[10px] font-extrabold uppercase tracking-wider text-[#07150f] shrink-0">
-                              Buy
+                              {appSettings.language === 'bn' ? 'কিনো' : 'Buy'}
                             </span>
                           ) : (
                             <Lock className="w-3.5 h-3.5 shrink-0" />
@@ -2501,10 +2573,10 @@ export default function App() {
             <div className="flex items-center justify-between gap-3 pb-3 border-b border-white/10">
               <div>
                 <div className="text-[10px] font-bold uppercase tracking-[0.2em] text-amber-400">
-                  Quick Exam Guide
+                  {appSettings.language === 'bn' ? 'পরীক্ষার দ্রুত গাইড' : 'Quick Exam Guide'}
                 </div>
                 <h2 className="text-lg sm:text-xl font-extrabold text-amber-100">
-                  Kivabe Khelba — Rules &amp; Controls
+                  {appSettings.language === 'bn' ? 'কীভাবে খেলবে — নিয়ম ও কন্ট্রোল' : 'How to Play — Rules & Controls'}
                 </h2>
               </div>
               <button
@@ -2521,44 +2593,44 @@ export default function App() {
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-4 text-left">
               <div className="rounded-lg border border-emerald-500/30 bg-[#0d1613] p-3.5">
                 <div className="text-xs font-extrabold uppercase tracking-wider text-emerald-300 mb-1">
-                  1. Hold to Copy · Release to Freeze
+                  {appSettings.language === 'bn' ? '১. চেপে ধরে লেখো · স্যার ঘুরলে ছেড়ে দাও' : '1. Hold to Copy · Release to Freeze'}
                 </div>
                 <p className="text-xs text-amber-100/80 leading-relaxed">
-                  <strong>Space / Left-Click / Touch Screen</strong> চেপে ধরে রাখলে Jubayer-এর খাতা দেখে কপি হবে। ছাড়লেই চুপচাপ বসে থাকবে।
+                  {appSettings.language === 'bn' ? <><strong>Space / মাউস / টাচ</strong> চেপে ধরে Jubayer-এর খাতা দেখে লেখো। ছাড়লেই থামবে।</> : <>Hold <strong>Space / Left-Click / Touch</strong> to peek and copy from the notebook. Release to stop.</>}
                 </p>
               </div>
 
               <div className="rounded-lg border border-amber-500/30 bg-[#18140c] p-3.5">
                 <div className="text-xs font-extrabold uppercase tracking-wider text-amber-300 mb-1">
-                  2. Sir-er Signal &amp; Fake-Outs
+                  {appSettings.language === 'bn' ? '২. স্যারের ইশারা ও ফাঁকি' : '2. Sir’s Signals & Fake-Outs'}
                 </div>
                 <p className="text-xs text-amber-100/80 leading-relaxed">
-                  Sir ঘুমালে কপি দ্রুত হয়। Sir চোখ খুলে তোমার দিকে তাকালে বা fake-out করলে সাথে সাথে হাত ছেড়ে দাও!
+                  {appSettings.language === 'bn' ? 'স্যার ঘুমালে লেখো। তিনি চোখ খুলে তাকালে বা ফাঁকি দিলে সঙ্গে সঙ্গে হাত ছেড়ে দাও!' : 'Write while Sir sleeps. Release right away when he looks back or makes a fake-out.'}
                 </p>
               </div>
 
               <div className="rounded-lg border border-sky-500/30 bg-[#0d141d] p-3.5">
                 <div className="text-xs font-extrabold uppercase tracking-wider text-sky-300 mb-1">
-                  3. Noise Meter &amp; Micro-Slip
+                  {appSettings.language === 'bn' ? '৩. শব্দের মিটার ও কলমের ঝুঁকি' : '3. Noise Meter & Micro-Slip'}
                 </div>
                 <p className="text-xs text-amber-100/80 leading-relaxed">
-                  টানা লিখলে <strong>Noise 75%+ (Red)</strong> হলে Sir শব্দ শুনে ধরে ফেলবে। আর কলম নামাতে <strong>0.12s</strong> লাগে—আগেই ছাড়ো!
+                  {appSettings.language === 'bn' ? <>টানা লিখে <strong>শব্দ ৭৫%+ (লাল)</strong> হলে স্যার ধরে ফেলতে পারে। কলম নামাতেও সময় লাগে—একটু আগেই ছেড়ে দাও!</> : <>Noise at <strong>75%+ (red)</strong> can get you caught. The pen also takes <strong>0.12s</strong> to stop, so release early.</>}
                 </p>
               </div>
 
               <div className="rounded-lg border border-red-500/30 bg-[#1a0d11] p-3.5">
                 <div className="text-xs font-extrabold uppercase tracking-wider text-red-300 mb-1">
-                  4. Close Calls &amp; 6-Subject Escape
+                  {appSettings.language === 'bn' ? '৪. অল্পের জন্য বাঁচা ও ৬ বিষয়ের পালানো' : '4. Close Calls & 6-Subject Escape'}
                 </div>
                 <p className="text-xs text-amber-100/80 leading-relaxed">
-                  Sir ঘোরার ঠিক আগে ছাড়লে <strong>+4% &amp; +250 PTS</strong> বোনাস! ৬ নম্বর সাবজেক্ট <strong>Higher Math</strong>-এ 99% ট্র্যাপ সামলে দরজা দিয়ে পালাও!
+                  {appSettings.language === 'bn' ? <>স্যার ঘোরার ঠিক আগে ছাড়লে <strong>+৪% ও +২৫০ পয়েন্ট</strong> বোনাস। শেষ বিষয় <strong>Higher Math</strong>-এর ফাঁদ পেরিয়ে দরজা দিয়ে পালাও!</> : <>Release just before Sir turns for a <strong>+4% and +250 PTS</strong> bonus. Beat the <strong>Higher Math</strong> trap and escape through the door!</>}
                 </p>
               </div>
             </div>
 
             <div className="mt-5 flex items-center justify-between gap-3">
               <span className="hidden sm:inline text-[11px] text-amber-200/60">
-                Shortcuts: Space (Write) · P (Pause) · R (Restart) · M (Mute)
+                {appSettings.language === 'bn' ? 'শর্টকাট: Space (লেখা) · P (বিরতি) · R (আবার শুরু) · M (সাউন্ড)' : 'Shortcuts: Space (Write) · P (Pause) · R (Restart) · M (Mute)'}
               </span>
               <button
                 type="button"
@@ -2567,7 +2639,7 @@ export default function App() {
                 onClick={closeTutorialAndPlay}
                 className="w-full sm:w-auto px-6 py-3 rounded-lg bg-amber-500 hover:bg-amber-400 text-[#0b0d12] font-extrabold text-sm uppercase tracking-wider cursor-pointer transition-colors"
               >
-                {uiStatus === 'paused' ? 'Got It — Start Exam! (Space)' : 'Got It!'}
+                {appSettings.language === 'bn' ? (uiStatus === 'paused' ? 'বুঝেছি — পরীক্ষা শুরু! (Space)' : 'বুঝেছি!') : (uiStatus === 'paused' ? 'Got It — Start Exam! (Space)' : 'Got It!')}
               </button>
             </div>
             </>
@@ -2589,7 +2661,7 @@ export default function App() {
               {appSettings.language === 'bn' ? 'ক্লাসে বিরতি' : 'Class Paused'}
             </h2>
             <p className="text-xs tracking-wider text-amber-400/80 mb-6">
-              Paper #{activePaperNumber} · {currentPaperCfg.stageName}
+              {appSettings.language === 'bn' ? `পত্র ${activePaperNumber} · ${localizeSubjectName(currentPaperCfg.subjectName)}` : `Paper #${activePaperNumber} · ${currentPaperCfg.stageName}`}
             </p>
             <div className="flex flex-col gap-2.5">
               <button
@@ -2670,22 +2742,30 @@ export default function App() {
               {uiStatus === 'won' && snapshot.isHigherMath
                 ? (appSettings.language === 'bn' ? `৬/${TOTAL_SUBJECTS} Higher Math শেষ · পালিয়ে গেছ!` : `6/${TOTAL_SUBJECTS} Higher Math Conquered · Escaped!`)
                 : uiStatus === 'won'
-                ? (appSettings.language === 'bn' ? `${snapshot.stageName} শেষ · টানা জয় ${snapshot.streak}` : `${snapshot.stageName} Complete · Streak ${snapshot.streak}`)
+                ? (appSettings.language === 'bn' ? `${localizeStageName(snapshot.paperNumber, snapshot.subjectName)} শেষ · টানা জয় ${snapshot.streak}` : `${snapshot.stageName} Complete · Streak ${snapshot.streak}`)
                 : uiStatus === 'timeout'
-                ? (appSettings.language === 'bn' ? `${snapshot.stageName} · সময় শেষ!` : `${snapshot.stageName} · Time Up!`)
-                : (appSettings.language === 'bn' ? `${snapshot.stageName} · ধরা খেয়েছ!` : `${snapshot.stageName} · Caught!`)}
+                ? (appSettings.language === 'bn' ? `${localizeStageName(snapshot.paperNumber, snapshot.subjectName)} · সময় শেষ!` : `${snapshot.stageName} · Time Up!`)
+                : (appSettings.language === 'bn' ? `${localizeStageName(snapshot.paperNumber, snapshot.subjectName)} · ধরা খেয়েছ!` : `${snapshot.stageName} · Caught!`)}
             </div>
 
             <h2 className="result-title break-words text-2xl sm:text-3xl font-black tracking-tight text-amber-50 mb-2">
               {uiStatus === 'won' && snapshot.isHigherMath
                 ? (appSettings.language === 'bn' ? 'পরীক্ষার হল থেকে পালালে!' : 'Escaped the Exam Hall!')
                 : uiStatus === 'won'
-                ? (appSettings.language === 'bn' ? `${snapshot.subjectName} জমা হয়েছে!` : `${snapshot.subjectName} Submitted!`)
-                : snapshot.caughtMessage || (appSettings.language === 'bn' ? 'কী লিখছ? খাতা দাও!' : 'What are you writing? Hand over the paper!')}
+                ? (appSettings.language === 'bn' ? `${localizeSubjectName(snapshot.subjectName)} জমা হয়েছে!` : `${snapshot.subjectName} Submitted!`)
+                : appSettings.language === 'bn'
+                  ? snapshot.caughtMessage || 'কী লিখছ? খাতা দাও!'
+                  : snapshot.caughtReason === 'timeout'
+                    ? 'Time is up! Hand in your paper!'
+                    : snapshot.caughtReason === 'noise'
+                      ? 'The noise meter gave you away!'
+                      : snapshot.caughtReason === 'micro_slip'
+                        ? 'The dropped pen gave you away!'
+                        : 'Sir caught you copying!'}
             </h2>
 
             {uiStatus === 'won' && (
-              <div className="mb-3 text-lg tracking-widest text-amber-400" aria-label="Subject Star Rating">
+              <div className="mb-3 text-lg tracking-widest text-amber-400" aria-label={appSettings.language === 'bn' ? 'বিষয়ের স্টার' : 'Subject Star Rating'}>
                 {'★'.repeat(
                   computeSubjectStars(
                     snapshot.timeRemaining,
@@ -2706,27 +2786,27 @@ export default function App() {
               </div>
             )}
 
-            {uiStatus === 'won' && snapshot.isHigherMath && (
+              {uiStatus === 'won' && snapshot.isHigherMath && (
               <p className="result-description text-xs text-emerald-200/85 mb-4">
-                Survived the 99% Higher Math trap and bolted straight out the hallway door while Sir stared in shock!
+                {appSettings.language === 'bn' ? 'Higher Math-এর ৯৯% ফাঁদ সামলে স্যারের চোখের সামনেই হল থেকে পালিয়ে গেছ!' : 'You survived the 99% Higher Math trap and escaped while Sir watched in shock!'}
               </p>
             )}
 
             {uiStatus === 'caught' && snapshot.caughtReason === 'micro_slip' && (
               <p className="result-description text-xs text-red-300/85 mb-4">
-                Pen drop micro-slip caught you on the final millisecond!
+                {appSettings.language === 'bn' ? 'শেষ মুহূর্তে কলমের শব্দে স্যার ধরে ফেলেছে!' : 'The pen-drop micro-slip gave you away at the last second!'}
               </p>
             )}
 
             {uiStatus === 'caught' && snapshot.caughtReason === 'noise' && (
               <p className="result-description text-xs text-red-300/85 mb-4">
-                Your Noise / Suspicion meter was too high when Sir checked the class!
+                {appSettings.language === 'bn' ? 'স্যার খোঁজ নেওয়ার সময় শব্দ / সন্দেহের মিটার খুব বেশি ছিল!' : 'Your Noise / Suspicion meter was too high when Sir checked the class!'}
               </p>
             )}
 
             {uiStatus === 'timeout' && (
               <p className="result-description text-xs text-orange-300/85 mb-4">
-                Beat the clock before the bell rings to reach the next subject!
+                {appSettings.language === 'bn' ? 'ঘণ্টা বাজার আগে সময়ের সঙ্গে পাল্লা দিয়ে পরের বিষয়ে পৌঁছাও!' : 'Beat the clock before the bell rings to reach the next subject!'}
               </p>
             )}
 
@@ -2838,7 +2918,7 @@ export default function App() {
                         className="flex items-center justify-between rounded bg-[#141822] px-2 py-1"
                       >
                         <span className="truncate text-amber-100/85">
-                          {entry.subjectNumber}. {entry.subjectName}
+                          {entry.subjectNumber}. {localizeSubjectName(entry.subjectName)}
                         </span>
                         <span
                           className={`font-extrabold shrink-0 ml-1.5 ${
@@ -2878,7 +2958,7 @@ export default function App() {
                   onClick={() => openLeaderboard(snapshot.runScore)}
                   className="col-span-2 inline-flex min-h-12 min-w-0 items-center justify-center gap-2 rounded-lg border border-sky-400/35 bg-sky-500/10 px-3 py-3 text-sm font-extrabold text-sky-100 transition-colors hover:border-sky-300 hover:bg-sky-500/20 cursor-pointer sm:basis-full"
                 >
-                  <Trophy className="h-4 w-4 text-amber-300" /> Submit score to leaderboard
+                  <Trophy className="h-4 w-4 text-amber-300" /> {t('submitScore')}
                 </button>
               )}
               {uiStatus === 'won' && snapshot.isHigherMath ? (
@@ -2898,7 +2978,7 @@ export default function App() {
                   onClick={advanceToNextPaper}
                   className="col-span-2 min-h-12 min-w-0 py-3.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-[#09120e] font-extrabold text-sm uppercase tracking-wider whitespace-normal break-words cursor-pointer transition-colors sm:basis-full"
                 >
-                  Next: {getPaperStageConfig(snapshot.paperNumber + 1).subjectName} ({snapshot.paperNumber + 1}/{TOTAL_SUBJECTS}) →
+                  {appSettings.language === 'bn' ? `পরের বিষয়: ${localizeSubjectName(getPaperStageConfig(snapshot.paperNumber + 1).subjectName)} (${snapshot.paperNumber + 1}/${TOTAL_SUBJECTS}) →` : `Next: ${getPaperStageConfig(snapshot.paperNumber + 1).subjectName} (${snapshot.paperNumber + 1}/${TOTAL_SUBJECTS}) →`}
                 </button>
               ) : (
                 <button
@@ -2924,7 +3004,7 @@ export default function App() {
                 onClick={returnToTitle}
                 className="min-h-12 min-w-0 flex-1 rounded-lg border border-white/15 bg-transparent px-3 py-3.5 hover:bg-white/5 text-amber-100/80 font-semibold text-xs uppercase tracking-wider whitespace-normal break-words cursor-pointer"
               >
-                {t('backTitle')}
+                  {t('backTitle')}
               </button>
             </div>
           </div>
@@ -2990,6 +3070,20 @@ export default function App() {
                   {appSettings.haptics ? t('hapticsOn') : t('hapticsOff')}
                 </button>
               </div>
+
+              <fieldset className="space-y-1.5 rounded-lg border border-white/10 bg-black/15 p-3">
+                <legend className="px-1 text-xs font-bold text-amber-100/80">{t('accessibility')}</legend>
+                {([
+                  ['largeText', appSettings.largeText, 'largeText'],
+                  ['reduceMotion', appSettings.reduceMotion, 'reduceMotion'],
+                  ['highContrast', appSettings.highContrast, 'highContrast'],
+                ] as const).map(([key, checked, labelKey]) => (
+                  <label key={key} className="flex min-h-10 items-center justify-between gap-3 rounded-md px-1 text-xs text-amber-100/80">
+                    <span>{t(labelKey)}</span>
+                    <input type="checkbox" checked={checked} onChange={(event) => updateAppSettings({ [key]: event.target.checked })} className="h-4 w-4 accent-amber-400" />
+                  </label>
+                ))}
+              </fieldset>
 
               <button type="button" onClick={cycleGraphicsMode} className="min-h-11 w-full rounded-lg border border-sky-400/30 bg-sky-950/25 px-3 py-2 text-xs font-bold uppercase tracking-wider text-sky-100">
                 {t('graphics')}: {graphicsQuality === 'medium' ? 'MED' : graphicsQuality.toUpperCase()}
@@ -3059,12 +3153,12 @@ export default function App() {
           >
             <div className="flex items-start justify-between gap-3 border-b border-white/10 px-4 py-3.5 sm:px-5">
               <div>
-                <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-sky-300/75">Six-subject clear scores</p>
-                <h2 id="leaderboard-title" className="mt-0.5 text-xl font-black text-amber-50">Global Leaderboard</h2>
+              <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-sky-300/75">{appSettings.language === 'bn' ? 'ছয় বিষয় শেষ করার স্কোর' : 'Six-subject clear scores'}</p>
+                <h2 id="leaderboard-title" className="mt-0.5 text-xl font-black text-amber-50">{t('leaderboard')}</h2>
               </div>
               <button
                 type="button"
-                aria-label="Close leaderboard"
+                aria-label={t('close')}
                 onClick={() => setLeaderboardOpen(false)}
                 className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-white/10 text-amber-100/70 hover:bg-white/5"
               >
@@ -3076,10 +3170,10 @@ export default function App() {
               {leaderboardPendingScore !== null && (
                 <div className="rounded-xl border border-sky-400/25 bg-sky-400/5 p-3">
                   <p className="text-xs font-bold text-sky-100">
-                    Cleared all {TOTAL_SUBJECTS} subjects · {leaderboardPendingScore.toLocaleString()} pts
+                    {appSettings.language === 'bn' ? `${TOTAL_SUBJECTS}টি বিষয় শেষ · ${leaderboardPendingScore.toLocaleString()} পয়েন্ট` : `Cleared all ${TOTAL_SUBJECTS} subjects · ${leaderboardPendingScore.toLocaleString()} pts`}
                   </p>
                   <label htmlFor="leaderboard-nickname" className="mt-3 block text-[10px] font-bold uppercase tracking-wider text-amber-100/70">
-                    Public nickname
+                    {t('publicNickname')}
                   </label>
                   <input
                     id="leaderboard-nickname"
@@ -3089,10 +3183,10 @@ export default function App() {
                     value={leaderboardName}
                     onChange={(event) => setLeaderboardName(event.target.value.slice(0, MAX_STUDENT_NAME_LENGTH))}
                     className="mt-1.5 min-h-11 w-full rounded-lg border border-white/15 bg-[#090c12] px-3 text-sm font-bold text-amber-50 outline-none focus:border-sky-300"
-                    placeholder="Choose a nickname"
+                    placeholder={appSettings.language === 'bn' ? 'একটি ডাকনাম বেছে নাও' : 'Choose a nickname'}
                   />
                   <p className="mt-1.5 text-[10px] leading-relaxed text-amber-100/55">
-                    Nickname and score are public. Use a game nickname, not your real name or contact details.
+                    {appSettings.language === 'bn' ? 'ডাকনাম ও স্কোর সবার জন্য দেখা যাবে। নিজের নাম বা যোগাযোগের তথ্য দিও না।' : 'Nickname and score are public. Use a game nickname, not your real name or contact details.'}
                   </p>
                   <button
                     type="button"
@@ -3115,10 +3209,10 @@ export default function App() {
 
               <div className="overflow-hidden rounded-xl border border-white/10">
                 <div className="grid grid-cols-[2.5rem_minmax(0,1fr)_auto] gap-2 bg-white/5 px-3 py-2 text-[9px] font-bold uppercase tracking-wider text-amber-100/55">
-                  <span>#</span><span>Nickname</span><span>Score</span>
+                  <span>#</span><span>{appSettings.language === 'bn' ? 'ডাকনাম' : 'Nickname'}</span><span>{t('score')}</span>
                 </div>
                 {leaderboardLoading ? (
-                  <p className="px-3 py-6 text-center text-xs text-amber-100/60">Loading scores…</p>
+                  <p className="px-3 py-6 text-center text-xs text-amber-100/60">{appSettings.language === 'bn' ? 'স্কোর লোড হচ্ছে…' : 'Loading scores…'}</p>
                 ) : leaderboardEntries.length ? (
                   leaderboardEntries.slice(0, 10).map((entry, index) => (
                     <div key={entry.id} className="grid grid-cols-[2.5rem_minmax(0,1fr)_auto] items-center gap-2 border-t border-white/5 px-3 py-2.5 text-sm">
@@ -3128,7 +3222,7 @@ export default function App() {
                     </div>
                   ))
                 ) : !leaderboardError ? (
-                  <p className="px-3 py-6 text-center text-xs text-amber-100/55">No scores yet. Be the first to escape!</p>
+                  <p className="px-3 py-6 text-center text-xs text-amber-100/55">{appSettings.language === 'bn' ? 'এখনও স্কোর নেই। প্রথমে পালাও!' : 'No scores yet. Be the first to escape!'}</p>
                 ) : null}
               </div>
               <p className="text-center text-[10px] leading-relaxed text-amber-100/45">
@@ -3153,19 +3247,19 @@ export default function App() {
               🧠🚨
             </div>
             <p className="mb-1 text-[10px] font-extrabold uppercase tracking-[0.2em] text-amber-400">
-              Exam Hall Warning
+              {appSettings.language === 'bn' ? 'পরীক্ষার হলের সতর্কতা' : 'Exam Hall Warning'}
             </p>
             <h2
               id="brain-warning-title"
               className="mb-3 text-2xl font-black tracking-tight text-amber-50 sm:text-3xl"
             >
-              মাথায় ১২টা বাজানোর সতর্কতা!
+              {appSettings.language === 'bn' ? 'মাথায় ১২টা বাজানোর সতর্কতা!' : 'Warning: this may scramble your brain!'}
             </h2>
             <p
               id="brain-warning-copy"
               className="mx-auto mb-5 max-w-sm text-sm leading-relaxed text-amber-100/85"
             >
-              Sir-এর fake-out, দ্রুত কপি, আর Higher Math-এর 99% trap মাথা একটু ঘুরিয়ে দিতে পারে। ভয় নেই—Sir শুধু game-এর ভেতরেই, আর চাইলে যেকোনো সময় pause করা যাবে!
+              {appSettings.language === 'bn' ? 'Sir-এর fake-out, দ্রুত কপি, আর Higher Math-এর 99% trap মাথা একটু ঘুরিয়ে দিতে পারে। ভয় নেই—Sir শুধু game-এর ভেতরেই, আর চাইলে যেকোনো সময় pause করা যাবে!' : 'Sir’s fake-outs, fast copying, and the 99% Higher Math trap can scramble your brain. No worries—Sir stays in the game, and you can pause whenever you like!'}
             </p>
             <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
               <button
@@ -3175,7 +3269,7 @@ export default function App() {
                 onClick={confirmBrainWarning}
                 className="min-h-12 rounded-xl bg-amber-400 px-4 py-3 text-sm font-extrabold text-[#0b0d12] transition-colors hover:bg-amber-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-100 cursor-pointer"
               >
-                আমি রেডি — পরীক্ষা শুরু!
+                {appSettings.language === 'bn' ? 'আমি রেডি — পরীক্ষা শুরু!' : 'I’m ready — start the exam!'}
               </button>
               <button
                 type="button"
@@ -3183,11 +3277,11 @@ export default function App() {
                 onClick={cancelBrainWarning}
                 className="min-h-12 rounded-xl border border-white/15 px-4 py-3 text-sm font-bold text-amber-100/80 transition-colors hover:bg-white/5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-100 cursor-pointer"
               >
-                একটু পরে
+                {appSettings.language === 'bn' ? 'একটু পরে' : 'Maybe later'}
               </button>
             </div>
             <p className="mt-4 text-[11px] text-amber-200/50">
-              Enter = Start · Esc = Back
+              {appSettings.language === 'bn' ? 'Enter = শুরু · Esc = ফিরে যাও' : 'Enter = Start · Esc = Back'}
             </p>
           </div>
         </div>

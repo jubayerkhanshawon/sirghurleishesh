@@ -7,6 +7,9 @@ export interface AppSettings {
   volume: number;
   haptics: boolean;
   muted: boolean;
+  largeText: boolean;
+  reduceMotion: boolean;
+  highContrast: boolean;
 }
 
 export const APP_SETTINGS_KEY = 'sirghurleishesh.app-settings.v1';
@@ -17,6 +20,9 @@ export const DEFAULT_APP_SETTINGS: AppSettings = {
   volume: 0.75,
   haptics: false,
   muted: false,
+  largeText: false,
+  reduceMotion: false,
+  highContrast: false,
 };
 
 export function loadAppSettings(): AppSettings {
@@ -31,6 +37,9 @@ export function loadAppSettings(): AppSettings {
         : DEFAULT_APP_SETTINGS.volume,
       haptics: parsed.haptics === true,
       muted: parsed.muted === true,
+      largeText: parsed.largeText === true,
+      reduceMotion: parsed.reduceMotion === true,
+      highContrast: parsed.highContrast === true,
     };
   } catch {
     return { ...DEFAULT_APP_SETTINGS };

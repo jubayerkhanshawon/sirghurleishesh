@@ -273,7 +273,7 @@ const ESCAPE_LOOK_POINTS: Waypoint3[] = [
   { t: 1.0, x: 8.6, y: 1.48, z: -3.35 },
 ];
 
-export function computeEscapeCameraPose(t01: number): CameraCutscenePose {
+export function computeEscapeCameraPose(t01: number, language: IntroLanguage = 'en'): CameraCutscenePose {
   const t = clamp01(t01);
   const pos = samplePiecewiseSmooth(ESCAPE_POS_POINTS, t);
   const look = samplePiecewiseSmooth(ESCAPE_LOOK_POINTS, t);
@@ -284,10 +284,13 @@ export function computeEscapeCameraPose(t01: number): CameraCutscenePose {
   const fov = lerp(64, 73, smoothstep((t - 0.14) / 0.45));
   const doorAngle = lerp(0, -1.65, smoothstep(t / 0.26));
 
-  const captionText =
-    t < 0.42
+  const captionText = language === 'bn'
+    ? t < 0.42
+      ? 'Higher Math ১০০%! উঠে দরজার দিকে দৌড়াও!'
+      : 'দৌড় দে—স্যার দেখার আগেই হল থেকে পালা!'
+    : t < 0.42
       ? 'Higher Math 100%! Stand up & sprint for the door!'
-      : 'Dour de bhai — Sir dekhar agei exam hall theke escape!';
+      : 'Run! Escape before Sir sees you!';
 
   return {
     posX: pos.x,
@@ -299,7 +302,7 @@ export function computeEscapeCameraPose(t01: number): CameraCutscenePose {
     roll,
     fov,
     doorAngle,
-    captionTitle: 'Higher Math 100%',
+    captionTitle: language === 'bn' ? 'Higher Math ১০০%' : 'Higher Math 100%',
     captionText,
   };
 }

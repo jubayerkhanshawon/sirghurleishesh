@@ -51,6 +51,17 @@ import {
 } from '../game/graphicsQuality';
 import { ClassroomTheme } from '../game/appSettings';
 
+const DISTRACTION_COPY_BN: Record<string, string> = {
+  'Paper plane incoming! Keep your eyes on the khata!': 'কাগজের প্লেন আসছে! খাতায় মন দাও!',
+  'Backbencher threw a note — ignore it and copy!': 'পেছনের বেঞ্চ থেকে চিরকুট! পাত্তা না দিয়ে লেখো!',
+  'Flying cheat sheet! Do not panic!': 'উড়ন্ত চিরকুট! ঘাবড়িও না!',
+  'Psst! Neighbor says #4 is C — watch Sir!': 'শোনো! পাশের জন বলছে ৪ নম্বর C — স্যারকে দেখো!',
+  'Topper just turned the page! Copy fast!': 'মেধাবী খাতা উল্টেছে! দ্রুত লেখো!',
+  'Chalk snapped up front — stay sharp!': 'সামনে চক ভেঙেছে—সাবধান!',
+  'Sir-er choshma jhikmik kortese — dhora khaba naki?!': 'স্যারের চশমা চকচক করছে—ধরা খাবে নাকি?!',
+  'Bell bajbe ekhoni! Hath kape keno bhai?!': 'এখনই ঘণ্টা বাজবে! হাত কাঁপছে কেন?!',
+};
+
 export interface HudLiveRefs {
   progressFill: HTMLDivElement | null;
   progressText: HTMLSpanElement | null;
@@ -122,6 +133,7 @@ interface ClassroomCanvasProps {
   graphicsQuality: GraphicsQuality;
   theme: ClassroomTheme;
   onHaptic: (pattern: number | number[]) => void;
+  reduceMotion: boolean;
 }
 
 const _camTargetPos = new THREE.Vector3();
@@ -156,6 +168,7 @@ export function ClassroomCanvas({
   graphicsQuality,
   theme,
   onHaptic,
+  reduceMotion,
 }: ClassroomCanvasProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
@@ -166,6 +179,8 @@ export function ClassroomCanvas({
   themeRef.current = theme;
   const onHapticRef = useRef(onHaptic);
   onHapticRef.current = onHaptic;
+  const reduceMotionRef = useRef(reduceMotion);
+  reduceMotionRef.current = reduceMotion;
   const environmentTargetRef = useRef<THREE.WebGLRenderTarget | null>(null);
   const sceneRefsRef = useRef<ReturnType<typeof buildClassroomScene> | null>(null);
   const sweatSystemRef = useRef(new SweatDropletSystem());
@@ -237,7 +252,7 @@ export function ClassroomCanvas({
       hudRefs.current.distractBanner.style.display = 'none';
     }
     if (hudRefs.current.feintText) {
-      hudRefs.current.feintText.textContent = 'Sir Fake-Out! Stay Sharp!';
+      hudRefs.current.feintText.textContent = introLanguageRef.current === 'bn' ? 'স্যারের ফাঁকি! সাবধান!' : 'Sir Fake-Out! Stay Sharp!';
     }
     if (hudRefs.current.higherMathSlipWrap) {
       hudRefs.current.higherMathSlipWrap.style.display = 'none';
@@ -608,9 +623,9 @@ export function ClassroomCanvas({
             'aria-pressed',
             isHeld ? 'true' : 'false'
           );
-          hudRefs.current.mobileHoldPad.textContent = isHeld
-            ? 'PEEKING + COPYING… RELEASE TO STOP'
-            : 'PRESS & HOLD TO PEEK + COPY · RELEASE TO STOP';
+          hudRefs.current.mobileHoldPad.textContent = introLanguageRef.current === 'bn'
+            ? (isHeld ? 'খাতা দেখছি… থামতে ছেড়ে দাও' : 'চেপে ধরে উঁকি দাও · থামতে ছেড়ে দাও')
+            : (isHeld ? 'PEEKING + COPYING… RELEASE TO STOP' : 'PRESS & HOLD TO PEEK + COPY · RELEASE TO STOP');
         }
       }
 
@@ -624,7 +639,9 @@ export function ClassroomCanvas({
         if (hudRefs.current.closeCallDetail) {
           const progPart =
             sim.lastBonusProgress > 0 ? `+${Math.round(sim.lastBonusProgress)}% · ` : '';
-          hudRefs.current.closeCallDetail.textContent = `CLOSE CALL! +Bonus (${progPart}+${sim.lastBonusScore} PTS)`;
+          hudRefs.current.closeCallDetail.textContent = introLanguageRef.current === 'bn'
+            ? `অল্পের জন্য বাঁচা! (${progPart}+${sim.lastBonusScore} পয়েন্ট)`
+            : `CLOSE CALL! +Bonus (${progPart}+${sim.lastBonusScore} PTS)`;
         }
         if (hudRefs.current.closeCallCard) {
           const pop = Math.min(1, sim.closeCallPopupTimer * 4);
@@ -714,7 +731,9 @@ export function ClassroomCanvas({
         }
       }
       if (showDistraction && hudRefs.current.distractionText) {
-        hudRefs.current.distractionText.textContent = distState.prompt;
+        hudRefs.current.distractionText.textContent = introLanguageRef.current === 'bn'
+          ? DISTRACTION_COPY_BN[distState.prompt] ?? distState.prompt
+          : distState.prompt;
       }
 
       // Brief Mind-Game Feint Cue when Sir snaps back to board or snorts in sleep
@@ -726,8 +745,8 @@ export function ClassroomCanvas({
       if (showFeint && hudRefs.current.feintText) {
         hudRefs.current.feintText.textContent =
           sim.sirPhase === 'SLEEPING' || sim.sirPhase === 'DROWSY_TWITCH'
-            ? 'Sir নড়ার অভিনয় করছে!'
-            : 'Sir-এর fake-out—এবার হাত ছাড়ো!';
+          ? (introLanguageRef.current === 'bn' ? 'স্যার নড়ার ভান করছে!' : 'Sir is pretending to wake!')
+            : (introLanguageRef.current === 'bn' ? 'স্যারের ফাঁকি—এখন হাত ছাড়ো!' : 'Sir’s fake-out—release now!');
       }
 
       // Higher Math 99% -> 82% Slip Trap Warning Banner
@@ -742,14 +761,18 @@ export function ClassroomCanvas({
           : 'false';
       }
       if (showSlip && hudRefs.current.higherMathSlipText) {
-        hudRefs.current.higherMathSlipText.textContent = HIGHER_MATH_SLIP_MESSAGE;
+        hudRefs.current.higherMathSlipText.textContent = introLanguageRef.current === 'bn'
+          ? 'Higher Math-এর হিসাব ভুল! ৮২% থেকে আবার শুরু করো!'
+          : 'Higher Math formula slipped! Recalculate from 82%!';
       }
 
       if (hudRefs.current.silentBadge) {
         const showSilent = sim.status === 'playing' && sim.silentPenTimer > 0;
         hudRefs.current.silentBadge.style.display = showSilent ? 'inline-flex' : 'none';
         if (showSilent) {
-          hudRefs.current.silentBadge.textContent = `SILENT GEL ${sim.silentPenTimer.toFixed(1)}s`;
+          hudRefs.current.silentBadge.textContent = introLanguageRef.current === 'bn'
+            ? `নীরব জেল ${sim.silentPenTimer.toFixed(1)}s`
+            : `SILENT GEL ${sim.silentPenTimer.toFixed(1)}s`;
         }
       }
       if (hudRefs.current.distractBanner) {
@@ -760,7 +783,9 @@ export function ClassroomCanvas({
         const showCombo = sim.status === 'playing' && sim.comboCount >= 1;
         hudRefs.current.comboBadge.style.display = showCombo ? 'inline-flex' : 'none';
         if (showCombo) {
-          hudRefs.current.comboBadge.textContent = `FOCUS COMBO x${sim.comboMultiplier.toFixed(1)}`;
+          hudRefs.current.comboBadge.textContent = introLanguageRef.current === 'bn'
+            ? `মনোযোগ কম্বো x${sim.comboMultiplier.toFixed(1)}`
+            : `FOCUS COMBO x${sim.comboMultiplier.toFixed(1)}`;
         }
       }
 
@@ -1302,7 +1327,8 @@ export function ClassroomCanvas({
         }
       } else if (sim.status === 'escaping') {
         const escPose = computeEscapeCameraPose(
-          sim.escapeTimer / Math.max(0.01, sim.escapeDuration)
+          sim.escapeTimer / Math.max(0.01, sim.escapeDuration),
+          introLanguageRef.current
         );
         sceneRefs.doorPivot.rotation.y = escPose.doorAngle;
         _camTargetPos.set(escPose.posX, escPose.posY, escPose.posZ);
@@ -1413,7 +1439,7 @@ export function ClassroomCanvas({
       }
 
       // Apply trauma camera shake (heavier shake amplitude during Higher Math!)
-      if (sim.cameraTrauma > 0) {
+      if (!reduceMotionRef.current && sim.cameraTrauma > 0) {
         const mult = sim.isHigherMath ? 0.085 : 0.06;
         const shake = sim.cameraTrauma * sim.cameraTrauma * mult;
         camera.rotation.z += (Math.random() - 0.5) * shake;
