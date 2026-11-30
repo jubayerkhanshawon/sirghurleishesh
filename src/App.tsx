@@ -1234,7 +1234,7 @@ export default function App() {
         reduceMotion={appSettings.reduceMotion}
       />
 
-      {achievementToast.length > 0 && (
+      {uiStatus !== 'playing' && uiStatus !== 'intro' && achievementToast.length > 0 && (
         <div role="status" aria-live="polite" data-testid="achievement-toast" className="pointer-events-auto fixed left-1/2 top-[calc(env(safe-area-inset-top)+0.75rem)] z-[100] w-[min(22rem,calc(100vw-1.5rem))] -translate-x-1/2 rounded-xl border border-amber-300/50 bg-[#11151d]/95 px-3 py-2.5 text-center shadow-xl backdrop-blur sm:left-auto sm:right-4 sm:top-4 sm:translate-x-0">
           <p className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-amber-300">{appSettings.language === 'bn' ? 'নতুন অর্জন!' : 'Achievement unlocked!'}</p>
           {achievementToast.map((id) => {
@@ -1668,9 +1668,6 @@ export default function App() {
               <div className="mt-2 flex flex-col items-center gap-1 sm:gap-2">
                 {/* Sir Mind-Game Feint / Drowsy Snort Cue */}
                 <div
-                  ref={(el) => {
-                    hudRefs.current.feintWrap = el;
-                  }}
                   data-testid="hud-feint-cue"
                   data-visible="false"
                   style={{ display: 'none' }}
@@ -1678,9 +1675,6 @@ export default function App() {
                 >
                   <div className="rounded-md border border-amber-400/50 bg-[#1b160c]/95 px-3 py-1 text-xs font-bold tracking-wider uppercase text-amber-300 shadow">
                     <span
-                      ref={(el) => {
-                        hudRefs.current.feintText = el;
-                      }}
                     >
                       Sir Fake-Out! Stay Sharp!
                     </span>
@@ -1689,9 +1683,6 @@ export default function App() {
 
                 {/* Higher Math 99% -> 82% Slip Trap Banner */}
                 <div
-                  ref={(el) => {
-                    hudRefs.current.higherMathSlipWrap = el;
-                  }}
                   data-testid="hud-higher-math-slip"
                   data-visible="false"
                   style={{ display: 'none' }}
@@ -1699,9 +1690,6 @@ export default function App() {
                 >
                   <div className="rounded-lg border-2 border-red-500/85 bg-[#240b10]/95 px-4 py-1.5 shadow-[0_0_28px_rgba(239,68,68,0.45)]">
                     <span
-                      ref={(el) => {
-                        hudRefs.current.higherMathSlipText = el;
-                      }}
                       className="text-xs font-black tracking-wide text-red-200"
                     >
                       Higher Math-er formula bhul! 82% e abar hisab koro!
@@ -1711,24 +1699,15 @@ export default function App() {
 
                 {/* Close Call Risk Bonus Popup */}
                 <div
-                  ref={(el) => {
-                    hudRefs.current.closeCallWrap = el;
-                  }}
                   data-testid="hud-close-call"
                   data-visible="false"
                   style={{ display: 'none' }}
                   className="items-center justify-center"
                 >
                   <div
-                    ref={(el) => {
-                      hudRefs.current.closeCallCard = el;
-                    }}
                     className="inline-flex items-center gap-2 rounded-lg border border-amber-400/80 bg-[#1e170a]/95 px-3.5 py-1.5 shadow-[0_0_24px_rgba(245,158,11,0.35)] will-change-transform"
                   >
                     <span
-                      ref={(el) => {
-                        hudRefs.current.closeCallDetail = el;
-                      }}
                       className="text-xs font-black tracking-[0.14em] uppercase text-amber-300 tabular-nums"
                     >
                       CLOSE CALL! +Bonus (+4% · +250 PTS)
@@ -1798,9 +1777,6 @@ export default function App() {
                     FOCUS COMBO x1.5
                   </span>
                   <span
-                    ref={(el) => {
-                      hudRefs.current.silentBadge = el;
-                    }}
                     style={{ display: 'none' }}
                     className="items-center gap-1.5 rounded-md border border-cyan-400/70 bg-[#0b1b24]/95 px-3 py-1 text-[11px] font-black uppercase tracking-wider text-cyan-300 shadow"
                   >
@@ -1809,9 +1785,6 @@ export default function App() {
                 </div>
 
                 <div
-                  ref={(el) => {
-                    hudRefs.current.distractBanner = el;
-                  }}
                   style={{ display: 'none' }}
                   className="items-center justify-center rounded-md border border-emerald-400/75 bg-[#0b1f17]/95 px-3.5 py-1 text-xs font-black uppercase tracking-wider text-emerald-300 shadow"
                 >
@@ -1825,9 +1798,6 @@ export default function App() {
 
           {/* Subtle Left-Edge Classroom Distraction Prompt */}
           <div
-            ref={(el) => {
-              hudRefs.current.distractionWrap = el;
-            }}
             data-testid="hud-distraction"
             data-visible="false"
             style={{ display: 'none' }}
@@ -1838,9 +1808,6 @@ export default function App() {
                 Classroom Distraction
               </div>
               <span
-                ref={(el) => {
-                  hudRefs.current.distractionText = el;
-                }}
                 className="text-[10px] sm:text-xs font-medium text-sky-100 leading-snug block"
               />
             </div>
