@@ -77,7 +77,6 @@ import {
 } from './game/studentNames';
 import type { IntroLanguage } from './game/introAndEscape';
 import {
-  detectInitialGraphicsQuality,
   GRAPHICS_QUALITY_STORAGE_KEY,
   GraphicsQuality,
   isGraphicsQuality,
@@ -142,19 +141,10 @@ const getAutostartNameParam = () => {
 const getInitialGraphicsQuality = (): GraphicsQuality => {
   try {
     const savedQuality = localStorage.getItem(GRAPHICS_QUALITY_STORAGE_KEY);
-    const detectedQuality = detectInitialGraphicsQuality({
-      cores: navigator.hardwareConcurrency,
-      memory: (navigator as Navigator & { deviceMemory?: number }).deviceMemory,
-      pixelRatio: window.devicePixelRatio,
-      smallTouchScreen:
-        window.matchMedia?.('(pointer: coarse)').matches &&
-        Math.min(window.innerWidth, window.innerHeight) <= 768,
-    });
-    // A weak phone should start in Low even if another device saved High.
-    // The player can still switch tiers manually from the in-game GFX control.
-    if (detectedQuality === 'low') return 'low';
     if (isGraphicsQuality(savedQuality)) return savedQuality;
-    return detectedQuality;
+    // Start everyone in balanced MED. Slow devices are monitored at runtime
+    // and can be moved to LOW automatically if frame rate remains poor.
+    return 'medium';
   } catch {
     return 'medium';
   }
@@ -646,6 +636,10 @@ export default function App() {
       // The current session can still use the selected mode if storage is unavailable.
     }
   }, [graphicsQuality]);
+
+  const autoDowngradeGraphics = useCallback(() => {
+    setGraphicsQuality('low');
+  }, []);
 
   const handleStatusChange = useCallback((nextSnap: SnapshotStats) => {
     holdingWriteRef.current = false;
@@ -1270,6 +1264,7 @@ export default function App() {
         onStatsTick={handleStatsTick}
         resetSignal={resetSignal}
         graphicsQuality={graphicsQuality}
+        onAutoDowngrade={autoDowngradeGraphics}
         theme={appSettings.theme}
         onHaptic={handleHaptic}
         reduceMotion={appSettings.reduceMotion}

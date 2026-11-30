@@ -131,6 +131,7 @@ interface ClassroomCanvasProps {
   onStatsTick: (bestProgress: number, fails: number) => void;
   resetSignal: number;
   graphicsQuality: GraphicsQuality;
+  onAutoDowngrade: () => void;
   theme: ClassroomTheme;
   onHaptic: (pattern: number | number[]) => void;
   reduceMotion: boolean;
@@ -166,6 +167,7 @@ export function ClassroomCanvas({
   onStatsTick,
   resetSignal,
   graphicsQuality,
+  onAutoDowngrade,
   theme,
   onHaptic,
   reduceMotion,
@@ -175,6 +177,9 @@ export function ClassroomCanvas({
   const isSoftwareGlRef = useRef(false);
   const graphicsQualityRef = useRef(graphicsQuality);
   graphicsQualityRef.current = graphicsQuality;
+  const onAutoDowngradeRef = useRef(onAutoDowngrade);
+  onAutoDowngradeRef.current = onAutoDowngrade;
+  const autoDowngradeRequestedRef = useRef(false);
   const adaptiveLowFpsRef = useRef<30 | 60>(60);
   const adaptiveLowPixelRatioRef = useRef(0.65);
   const themeRef = useRef(theme);
@@ -332,7 +337,10 @@ export function ClassroomCanvas({
     })();
 
     isSoftwareGlRef.current = isSoftwareGl;
-    const initialQuality = graphicsQualityRef.current;
+    const initialQuality = isSoftwareGl ? 'low' : graphicsQualityRef.current;
+    if (initialQuality !== graphicsQualityRef.current) {
+      onAutoDowngradeRef.current();
+    }
     const profile = GRAPHICS_QUALITY_PROFILES[initialQuality];
     const maxPixelRatio = Math.min(
       window.devicePixelRatio || 1,
@@ -396,6 +404,7 @@ export function ClassroomCanvas({
     let lowSlowFrameCount = 0;
     let lowFastFrameCount = 0;
     let lowLastAdjustmentAt = 0;
+    let sustainedSlowFrames = 0;
     let prevStatus: GameStatus = simRef.current.status;
     let lastReportedBest = simRef.current.bestProgress;
     let lastReportedFails = simRef.current.fails;
@@ -451,6 +460,18 @@ export function ClassroomCanvas({
       const rawDt = (now - lastTime) / 1000;
       lastTime = now;
       const dt = Math.min(Math.max(rawDt, 0.001), 0.05);
+
+      // Start in balanced MED, then automatically switch to the lightweight
+      // tier if a phone/GPU stays below roughly 25 FPS for about 1.2 seconds.
+      // Never auto-upgrade again; players can still change GFX manually.
+      if (!isSoftwareGl && graphicsQualityRef.current !== 'low' && !autoDowngradeRequestedRef.current) {
+        sustainedSlowFrames = rawDt > 0.04 ? sustainedSlowFrames + 1 : 0;
+        if (sustainedSlowFrames >= 30) {
+          sustainedSlowFrames = 0;
+          autoDowngradeRequestedRef.current = true;
+          onAutoDowngradeRef.current();
+        }
+      }
 
       // LOW mode starts at 60 FPS, capped even on 90/120 Hz phones. If the
       // device repeatedly misses frames, lower resolution in small steps; at
@@ -1563,6 +1584,7 @@ export function ClassroomCanvas({
   }, [theme]);
 
   useEffect(() => {
+    if (graphicsQuality !== 'low') autoDowngradeRequestedRef.current = false;
     const renderer = rendererRef.current;
     const sceneRefs = sceneRefsRef.current;
     const container = mountRef.current;

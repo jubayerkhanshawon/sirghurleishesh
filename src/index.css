@@ -18,6 +18,21 @@ body,
   user-select: none;
 }
 
+/* During the hold-to-peek game, keep mobile browsers from interpreting a
+   gameplay hold or drag as page zoom, selection, scrolling, or callout. */
+body[data-state="playing"],
+body[data-state="playing"] #root,
+body[data-state="playing"] #root > div,
+[data-testid="classroom-canvas"],
+[data-testid="mobile-hold-pad"] {
+  touch-action: none;
+  overscroll-behavior: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
 input,
 textarea {
   -webkit-user-select: text;
