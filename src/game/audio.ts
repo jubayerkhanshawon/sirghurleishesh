@@ -15,8 +15,10 @@ export function getSoundEffectForStatusTransition(
 
 export class ClassroomAudio {
   private ctx: AudioContext | null = null;
+  private masterGain: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   private muted = false;
+  private volume = 0.75;
   private chalkAccum = 0;
   private penAccum = 0;
   private heartbeatAccum = 0;
@@ -28,11 +30,29 @@ export class ClassroomAudio {
 
   public setMuted(muted: boolean): void {
     this.muted = muted;
+    this.syncMasterGain();
+  }
+
+  public setVolume(volume: number): void {
+    this.volume = Math.max(0, Math.min(1, Number.isFinite(volume) ? volume : 0.75));
+    this.syncMasterGain();
   }
 
   public toggleMute(): boolean {
     this.muted = !this.muted;
+    this.syncMasterGain();
     return this.muted;
+  }
+
+  private syncMasterGain(): void {
+    if (!this.masterGain || !this.ctx) return;
+    const target = this.muted ? 0 : this.volume;
+    this.masterGain.gain.setTargetAtTime(target, this.ctx.currentTime, 0.025);
+  }
+
+  private routeAudio(ctx: AudioContext, node: AudioNode): void {
+    if (this.masterGain && this.masterGain.context === ctx) node.connect(this.masterGain);
+    else node.connect(ctx.destination);
   }
 
   public unlock(): void {
@@ -52,6 +72,9 @@ export class ClassroomAudio {
           .webkitAudioContext;
       if (!AudioCtx) return null;
       this.ctx = new AudioCtx();
+      this.masterGain = this.ctx.createGain();
+      this.masterGain.gain.value = this.muted ? 0 : this.volume;
+      this.masterGain.connect(this.ctx.destination);
       this.noiseBuffer = this.buildNoiseBuffer(this.ctx);
     }
     return this.ctx;
@@ -182,7 +205,7 @@ export class ClassroomAudio {
 
     osc.connect(lp);
     lp.connect(gain);
-    gain.connect(ctx.destination);
+    this.routeAudio(ctx, gain);
     osc.start(now);
     osc.stop(now + 0.46);
 
@@ -203,7 +226,7 @@ export class ClassroomAudio {
 
       src.connect(bp);
       bp.connect(nGain);
-      nGain.connect(ctx.destination);
+      this.routeAudio(ctx, nGain);
       src.start(now + 0.08, 0, 0.42);
     }
   }
@@ -229,7 +252,7 @@ export class ClassroomAudio {
 
       osc.connect(lp);
       lp.connect(gain);
-      gain.connect(ctx.destination);
+      this.routeAudio(ctx, gain);
       osc.start(now);
       osc.stop(now + 0.22);
 
@@ -248,7 +271,7 @@ export class ClassroomAudio {
 
         src.connect(bp);
         bp.connect(nGain);
-        nGain.connect(ctx.destination);
+        this.routeAudio(ctx, nGain);
         src.start(now, 0, 0.18);
       }
     });
@@ -277,7 +300,7 @@ export class ClassroomAudio {
 
       creakOsc.connect(creakFilter);
       creakFilter.connect(creakGain);
-      creakGain.connect(ctx.destination);
+      this.routeAudio(ctx, creakGain);
       creakOsc.start(now);
       creakOsc.stop(now + 0.26);
 
@@ -293,7 +316,7 @@ export class ClassroomAudio {
       groanGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.22);
 
       groanOsc.connect(groanGain);
-      groanGain.connect(ctx.destination);
+      this.routeAudio(ctx, groanGain);
       groanOsc.start(now + 0.04);
       groanOsc.stop(now + 0.24);
     });
@@ -317,7 +340,7 @@ export class ClassroomAudio {
 
     src.connect(filter);
     filter.connect(gain);
-    gain.connect(this.ctx.destination);
+    this.routeAudio(this.ctx, gain);
     src.start(now, Math.random() * 0.3, 0.06);
   }
 
@@ -339,7 +362,7 @@ export class ClassroomAudio {
 
     src.connect(bandpass);
     bandpass.connect(gain);
-    gain.connect(this.ctx.destination);
+    this.routeAudio(this.ctx, gain);
     src.start(startAt, Math.random() * 0.35, 0.046);
   }
 
@@ -359,7 +382,7 @@ export class ClassroomAudio {
       gain.gain.exponentialRampToValueAtTime(0.0001, now + offset + 0.16);
 
       osc.connect(gain);
-      gain.connect(this.ctx.destination);
+      this.routeAudio(this.ctx, gain);
       osc.start(now + offset);
       osc.stop(now + offset + 0.18);
     };
@@ -421,7 +444,7 @@ export class ClassroomAudio {
 
           osc.connect(filter);
           filter.connect(gain);
-          gain.connect(ctx.destination);
+          this.routeAudio(ctx, gain);
           osc.start(t);
           osc.stop(t + dur + 0.02);
         });
@@ -454,7 +477,7 @@ export class ClassroomAudio {
           gain.gain.exponentialRampToValueAtTime(0.0001, t + p.decay);
 
           osc.connect(gain);
-          gain.connect(ctx.destination);
+          this.routeAudio(ctx, gain);
           osc.start(t);
           osc.stop(t + p.decay + 0.03);
         });
@@ -478,7 +501,7 @@ export class ClassroomAudio {
         gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.22);
 
         osc.connect(gain);
-        gain.connect(ctx.destination);
+        this.routeAudio(ctx, gain);
         osc.start(t);
         osc.stop(t + 0.24);
       });
@@ -506,7 +529,7 @@ export class ClassroomAudio {
 
       src.connect(filter);
       filter.connect(gain);
-      gain.connect(ctx.destination);
+      this.routeAudio(ctx, gain);
       src.start(now, 0, 0.38);
     });
   }
@@ -532,7 +555,7 @@ export class ClassroomAudio {
 
       src.connect(filter);
       filter.connect(gain);
-      gain.connect(ctx.destination);
+      this.routeAudio(ctx, gain);
       src.start(now, 0.05, 0.18);
     });
   }
@@ -553,7 +576,7 @@ export class ClassroomAudio {
         gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.3);
 
         osc.connect(gain);
-        gain.connect(ctx.destination);
+        this.routeAudio(ctx, gain);
         osc.start(t);
         osc.stop(t + 0.32);
       });
@@ -575,7 +598,7 @@ export class ClassroomAudio {
       gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.11);
 
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      this.routeAudio(ctx, gain);
       osc.start(now);
       osc.stop(now + 0.12);
     });
@@ -610,7 +633,7 @@ export class ClassroomAudio {
       osc1.connect(filter);
       osc2.connect(filter);
       filter.connect(gain);
-      gain.connect(ctx.destination);
+      this.routeAudio(ctx, gain);
 
       osc1.start(now);
       osc2.start(now);
@@ -645,7 +668,7 @@ export class ClassroomAudio {
 
         osc.connect(filter);
         filter.connect(gain);
-        gain.connect(ctx.destination);
+        this.routeAudio(ctx, gain);
         osc.start(t);
         osc.stop(t + 0.28);
       });
@@ -665,7 +688,7 @@ export class ClassroomAudio {
       clickGain.gain.exponentialRampToValueAtTime(0.14, now + 0.008);
       clickGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.07);
       clickOsc.connect(clickGain);
-      clickGain.connect(ctx.destination);
+      this.routeAudio(ctx, clickGain);
       clickOsc.start(now);
       clickOsc.stop(now + 0.08);
 
@@ -686,7 +709,7 @@ export class ClassroomAudio {
 
         src.connect(filter);
         filter.connect(gain);
-        gain.connect(ctx.destination);
+        this.routeAudio(ctx, gain);
         src.start(now + 0.05, 0, 0.4);
       }
     });
@@ -704,7 +727,7 @@ export class ClassroomAudio {
       thudGain.gain.exponentialRampToValueAtTime(0.16, now + 0.012);
       thudGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.28);
       thud.connect(thudGain);
-      thudGain.connect(ctx.destination);
+      this.routeAudio(ctx, thudGain);
       thud.start(now);
       thud.stop(now + 0.29);
 
@@ -717,7 +740,7 @@ export class ClassroomAudio {
       latchGain.gain.exponentialRampToValueAtTime(0.075, now + 0.112);
       latchGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.23);
       latch.connect(latchGain);
-      latchGain.connect(ctx.destination);
+      this.routeAudio(ctx, latchGain);
       latch.start(now + 0.1);
       latch.stop(now + 0.24);
     });
@@ -737,7 +760,7 @@ export class ClassroomAudio {
       gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.085);
 
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      this.routeAudio(ctx, gain);
       osc.start(now);
       osc.stop(now + 0.09);
     });
@@ -757,7 +780,7 @@ export class ClassroomAudio {
       gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.13);
 
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      this.routeAudio(ctx, gain);
       osc.start(now);
       osc.stop(now + 0.14);
 
@@ -797,7 +820,7 @@ export class ClassroomAudio {
           gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.11);
 
           osc.connect(gain);
-          gain.connect(ctx.destination);
+          this.routeAudio(ctx, gain);
           osc.start(t);
           osc.stop(t + 0.12);
         }

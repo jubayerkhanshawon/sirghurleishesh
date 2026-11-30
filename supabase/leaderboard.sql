@@ -61,3 +61,14 @@ $$;
 revoke all on function public.submit_leaderboard_score(text, integer) from public, anon, authenticated;
 grant execute on function public.submit_leaderboard_score(text, integer) to service_role;
 grant select on public.leaderboard_entries to service_role;
+
+-- Private feedback is visible only to the project owner through the Supabase dashboard.
+create table if not exists public.player_feedback (
+  id uuid primary key default gen_random_uuid(),
+  category text not null check (category in ('bug', 'idea', 'other')),
+  message text not null check (char_length(message) between 5 and 500),
+  created_at timestamptz not null default now()
+);
+alter table public.player_feedback enable row level security;
+revoke all on public.player_feedback from anon, authenticated;
+grant insert on public.player_feedback to service_role;

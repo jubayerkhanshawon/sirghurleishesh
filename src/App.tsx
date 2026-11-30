@@ -16,6 +16,11 @@ import {
   Sparkles,
   VolumeOff,
   Trophy,
+  Award,
+  Settings2,
+  MessageSquareText,
+  Share2,
+  MoreHorizontal,
 } from 'lucide-react';
 import {
   ClassroomCanvas,
@@ -78,9 +83,27 @@ import {
   isGraphicsQuality,
   nextGraphicsQuality,
 } from './game/graphicsQuality';
+import { AppSettings, ClassroomTheme, loadAppSettings, saveAppSettings } from './game/appSettings';
+import {
+  ACHIEVEMENTS,
+  AchievementId,
+  AchievementProgress,
+  loadAchievementProgress,
+  unlockAchievements,
+} from './game/achievements';
+import { uiText, UiTextKey } from './game/uiTranslations';
 
 const COFFEE_INFO_TEXT = '01643296147';
 const SUPPORT_NOTE_TEXT = 'Enjoying the exam hall chaos? Optional coffee support via bKash — sharing or feedback is also always welcome. ☕';
+const FIRST_RUN_TUTORIAL_KEY = 'sirghurleishesh.first-run-tutorial.v1';
+
+function hasSeenFirstRunTutorial(): boolean {
+  try {
+    return localStorage.getItem(FIRST_RUN_TUTORIAL_KEY) === 'done';
+  } catch {
+    return false;
+  }
+}
 
 interface LeaderboardEntry {
   id: string;
@@ -134,6 +157,9 @@ export default function App() {
   const [savedStats, setSavedStats] = useState<PersistentStats>(() =>
     loadPersistentStats()
   );
+  const [appSettings, setAppSettings] = useState<AppSettings>(loadAppSettings);
+  const isMuted = appSettings.muted;
+  const introLanguage = appSettings.language;
 
   const simRef = useRef<GameSimState>(
     createInitialSimState(
@@ -151,6 +177,7 @@ export default function App() {
   );
   const holdingWriteRef = useRef(false);
   const pendingStartStageRef = useRef(0);
+  const pendingStartNewRunRef = useRef(true);
   const audioRef = useRef(new ClassroomAudio());
   const hudRefs = useRef<HudLiveRefs>({
     progressFill: null,
@@ -204,14 +231,26 @@ export default function App() {
   const [bestProgress, setBestProgress] = useState(
     savedStats.highestFailedProgress
   );
-  const [isMuted, setIsMuted] = useState(false);
   const [graphicsQuality, setGraphicsQuality] = useState<GraphicsQuality>(
     getInitialGraphicsQuality
   );
-  const [introLanguage, setIntroLanguage] = useState<IntroLanguage>('bn');
   const [resetSignal, setResetSignal] = useState(0);
   const [showLoadout, setShowLoadout] = useState(false);
   const [showTutorial, setShowTutorial] = useState(false);
+  const [isFirstRunTutorial, setIsFirstRunTutorial] = useState(false);
+  const [tutorialStep, setTutorialStep] = useState(0);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [titleMoreOpen, setTitleMoreOpen] = useState(false);
+  const [achievementsOpen, setAchievementsOpen] = useState(false);
+  const [achievementProgress, setAchievementProgress] = useState<AchievementProgress>(loadAchievementProgress);
+  const [newlyUnlockedAchievements, setNewlyUnlockedAchievements] = useState<AchievementId[]>([]);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const [feedbackType, setFeedbackType] = useState<'bug' | 'idea' | 'other'>('idea');
+  const [feedbackText, setFeedbackText] = useState('');
+  const [feedbackMessage, setFeedbackMessage] = useState('');
+  const [feedbackError, setFeedbackError] = useState('');
+  const [feedbackSending, setFeedbackSending] = useState(false);
+  const [shareMessage, setShareMessage] = useState('');
   const [showBrainWarning, setShowBrainWarning] = useState(false);
   const [coffeeCardOpen, setCoffeeCardOpen] = useState(false);
   const [coffeeCopied, setCoffeeCopied] = useState(false);
@@ -263,6 +302,38 @@ export default function App() {
   const prevUiStatusRef = useRef<GameStatus>(initialStatus);
   const savedStatsRef = useRef<PersistentStats>(savedStats);
   savedStatsRef.current = savedStats;
+  const appSettingsRef = useRef(appSettings);
+  appSettingsRef.current = appSettings;
+  const runFailedRef = useRef(false);
+  const runStarsRef = useRef(0);
+  const runCloseCallsRef = useRef(0);
+  const fullRunEligibleRef = useRef(false);
+  const runPassedPapersRef = useRef(new Set<number>());
+  const runPaperStarsRef = useRef(new Map<number, number>());
+  const runPaperCloseCallsRef = useRef(new Map<number, number>());
+  const hasSeenTutorialRef = useRef(hasSeenFirstRunTutorial());
+  const achievementProgressRef = useRef(achievementProgress);
+  achievementProgressRef.current = achievementProgress;
+
+  const t = (key: UiTextKey) => uiText(appSettings.language, key);
+
+  const updateAppSettings = useCallback((patch: Partial<AppSettings>) => {
+    setAppSettings((previous) => {
+      const next = { ...previous, ...patch };
+      saveAppSettings(next);
+      return next;
+    });
+  }, []);
+
+  const handleHaptic = useCallback((pattern: number | number[]) => {
+    if (!appSettingsRef.current.haptics || typeof navigator.vibrate !== 'function') return;
+    navigator.vibrate(pattern);
+  }, []);
+
+  useEffect(() => {
+    audioRef.current.setVolume(appSettings.volume);
+    audioRef.current.setMuted(appSettings.muted);
+  }, [appSettings.volume, appSettings.muted]);
 
   useEffect(() => {
     const syncConnection = () => setIsOnline(navigator.onLine);
@@ -340,7 +411,7 @@ export default function App() {
     savePersistentStats(updated);
   }, []);
 
-  const startStageRun = useCallback((stageIdx: number, skipIntro = false) => {
+  const startStageRun = useCallback((stageIdx: number, skipIntro = false, newRun = false) => {
     const cleanName = sanitizeStudentName(playerNameRef.current) || 'STUDENT';
     if (!sanitizeStudentName(playerNameRef.current)) {
       playerNameRef.current = cleanName;
@@ -360,8 +431,18 @@ export default function App() {
     setShowBrainWarning(false);
     setConfirmResetStats(false);
     setNewlyUnlocked([]);
+    setNewlyUnlockedAchievements([]);
     setRunHistory([]);
     setMarksheetCopied(false);
+    if (newRun) {
+      runFailedRef.current = false;
+      runStarsRef.current = 0;
+      runCloseCallsRef.current = 0;
+      fullRunEligibleRef.current = stageIdx === 0;
+      runPassedPapersRef.current.clear();
+      runPaperStarsRef.current.clear();
+      runPaperCloseCallsRef.current.clear();
+    }
 
     const stats = savedStatsRef.current;
     const safeStage = Math.max(0, Math.min(stats.highestStageUnlocked, stageIdx));
@@ -403,8 +484,9 @@ export default function App() {
       return;
     }
     pendingStartStageRef.current = stageIdx;
+    pendingStartNewRunRef.current = true;
     if (hasSeenBrainWarningRef.current) {
-      startStageRun(stageIdx, true);
+      startStageRun(stageIdx, true, true);
       return;
     }
     setShowBrainWarning(true);
@@ -413,7 +495,12 @@ export default function App() {
   const confirmBrainWarning = useCallback(() => {
     setShowBrainWarning(false);
     hasSeenBrainWarningRef.current = true;
-    startStageRun(pendingStartStageRef.current, false);
+    startStageRun(pendingStartStageRef.current, false, pendingStartNewRunRef.current);
+    if (!hasSeenTutorialRef.current) {
+      setIsFirstRunTutorial(true);
+      setTutorialStep(0);
+      setShowTutorial(true);
+    }
   }, [startStageRun]);
 
   const cancelBrainWarning = useCallback(() => {
@@ -425,7 +512,7 @@ export default function App() {
   }, [requestStartStageRun]);
 
   const startOrRestartGame = useCallback(() => {
-    startStageRun(selectedStageIndex, true);
+    startStageRun(selectedStageIndex, true, false);
   }, [selectedStageIndex, startStageRun]);
 
   const skipIntro = useCallback(() => {
@@ -498,12 +585,13 @@ export default function App() {
   }, []);
 
   const handleToggleMute = useCallback(() => {
-    const nextMuted = audioRef.current.toggleMute();
-    setIsMuted(nextMuted);
+    const nextMuted = !appSettingsRef.current.muted;
+    audioRef.current.setMuted(nextMuted);
+    updateAppSettings({ muted: nextMuted });
     if (!nextMuted) {
       audioRef.current.unlock();
     }
-  }, []);
+  }, [updateAppSettings]);
 
   const cycleGraphicsMode = useCallback(() => {
     const nextQuality = nextGraphicsQuality(graphicsQuality);
@@ -525,6 +613,35 @@ export default function App() {
     setActivePaperNumber(nextSnap.paperNumber);
 
     setUiStatus(nextSnap.status);
+    if (nextSnap.status === 'caught' || nextSnap.status === 'timeout') {
+      runFailedRef.current = true;
+      handleHaptic(90);
+    } else if (nextSnap.status === 'won') {
+      const stars = computeSubjectStars(
+        nextSnap.timeRemaining,
+        getPaperStageConfig(nextSnap.paperNumber).timeLimit,
+        nextSnap.closeCalls
+      );
+      runPassedPapersRef.current.add(nextSnap.paperNumber);
+      runPaperStarsRef.current.set(nextSnap.paperNumber, stars);
+      runPaperCloseCallsRef.current.set(nextSnap.paperNumber, nextSnap.closeCalls);
+      runStarsRef.current = [...runPaperStarsRef.current.values()].reduce((sum, value) => sum + value, 0);
+      runCloseCallsRef.current = [...runPaperCloseCallsRef.current.values()].reduce((sum, value) => sum + value, 0);
+      handleHaptic(24);
+      if (nextSnap.isHigherMath && fullRunEligibleRef.current && runPassedPapersRef.current.size === TOTAL_SUBJECTS) {
+        const unlocked = unlockAchievements(
+          achievementProgressRef.current,
+          {
+            noFails: !runFailedRef.current,
+            totalStars: runStarsRef.current,
+            closeCalls: runCloseCallsRef.current,
+          }
+        );
+        achievementProgressRef.current = unlocked.progress;
+        setAchievementProgress(unlocked.progress);
+        setNewlyUnlockedAchievements(unlocked.newlyUnlocked);
+      }
+    }
 
     if (
       nextSnap.status !== 'won' &&
@@ -571,10 +688,15 @@ export default function App() {
     setSavedStats(nextStats);
     savePersistentStats(nextStats);
     simRef.current.highestUnlockedLevel = nextStats.highestStageUnlocked;
-  }, []);
+  }, [handleHaptic]);
 
   const closeTutorialAndPlay = useCallback(() => {
     setShowTutorial(false);
+    if (isFirstRunTutorial) {
+      hasSeenTutorialRef.current = true;
+      try { localStorage.setItem(FIRST_RUN_TUTORIAL_KEY, 'done'); } catch { /* Continue even when storage is blocked. */ }
+      setIsFirstRunTutorial(false);
+    }
     if (simRef.current.status === 'paused') {
       audioRef.current.unlock();
       simRef.current.status = 'playing';
@@ -583,7 +705,12 @@ export default function App() {
     if (document.activeElement instanceof HTMLElement) {
       document.activeElement.blur();
     }
-  }, []);
+  }, [isFirstRunTutorial]);
+
+  const advanceFirstRunTutorial = () => {
+    if (tutorialStep < 2) setTutorialStep((step) => step + 1);
+    else closeTutorialAndPlay();
+  };
 
   const openTutorialFromHud = useCallback(() => {
     if (simRef.current.status === 'playing') {
@@ -715,6 +842,108 @@ export default function App() {
       );
     } finally {
       setLeaderboardSubmitting(false);
+    }
+  };
+
+  const handleSendFeedback = async () => {
+    const message = feedbackText.trim();
+    if (message.length < 5 || message.length > 500) return;
+    setFeedbackSending(true);
+    setFeedbackMessage('');
+    setFeedbackError('');
+    try {
+      const response = await fetch('/api/feedback', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ category: feedbackType, message }),
+      });
+      const data = (await response.json()) as { error?: string };
+      if (!response.ok) throw new Error(data.error || 'Feedback could not be sent.');
+      setFeedbackMessage(t('feedbackThanks'));
+      setFeedbackText('');
+    } catch (error) {
+      setFeedbackError(error instanceof Error ? error.message : t('feedbackError'));
+    } finally {
+      setFeedbackSending(false);
+    }
+  };
+
+  const handleShareResult = async () => {
+    const score = snapshot.runScore;
+    const clearTime = `${snapshot.totalRunTime.toFixed(1)}s`;
+    const resultText = `Sir Ghurlei Shesh! — 6/6 subjects cleared\nScore: ${score} · Clear time: ${clearTime}\nCan you escape the exam hall too?`;
+    setShareMessage('');
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = 1080;
+      canvas.height = 1350;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) throw new Error('Canvas is unavailable');
+
+      const gradient = ctx.createLinearGradient(0, 0, 1080, 1350);
+      gradient.addColorStop(0, '#101a20');
+      gradient.addColorStop(1, '#15110d');
+      ctx.fillStyle = gradient;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.strokeStyle = '#fbbf2466';
+      ctx.lineWidth = 8;
+      ctx.strokeRect(34, 34, 1012, 1282);
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#fbbf24';
+      ctx.font = '700 34px system-ui, sans-serif';
+      ctx.fillText('SIR GHURLEI SHESH!', 540, 210);
+      ctx.fillStyle = '#fff7ed';
+      ctx.font = '900 68px system-ui, sans-serif';
+      ctx.fillText('EXAM HALL ESCAPED', 540, 355);
+      ctx.fillStyle = '#34d399';
+      ctx.font = '800 48px system-ui, sans-serif';
+      ctx.fillText('6 / 6 SUBJECTS CLEARED', 540, 455);
+      ctx.fillStyle = '#f8fafc';
+      ctx.font = '700 42px system-ui, sans-serif';
+      ctx.fillText(`SCORE  ${score.toLocaleString()}`, 540, 650);
+      ctx.fillText(`CLEAR TIME  ${clearTime}`, 540, 730);
+      ctx.fillStyle = '#fde68a';
+      ctx.font = '600 30px system-ui, sans-serif';
+      ctx.fillText('Bangla  ·  English  ·  Physics', 540, 900);
+      ctx.fillText('Chemistry  ·  Biology  ·  Higher Math', 540, 955);
+      ctx.fillStyle = '#cbd5e1';
+      ctx.font = '500 28px system-ui, sans-serif';
+      ctx.fillText('Can you escape the exam hall too?', 540, 1135);
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '500 22px system-ui, sans-serif';
+      ctx.fillText('sirghurleishesh.vercel.app', 540, 1210);
+
+      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
+      if (!blob) throw new Error('Could not create result card');
+      const cardFile = new File([blob], 'sir-ghurlei-result.png', { type: 'image/png' });
+      if (navigator.share && navigator.canShare?.({ files: [cardFile] })) {
+        await navigator.share({ title: 'Sir Ghurlei Shesh! Result', text: resultText, files: [cardFile] });
+        return;
+      }
+
+      const imageUrl = URL.createObjectURL(blob);
+      const download = document.createElement('a');
+      download.href = imageUrl;
+      download.download = 'sir-ghurlei-result.png';
+      download.click();
+      window.setTimeout(() => URL.revokeObjectURL(imageUrl), 1000);
+      try {
+        if (navigator.clipboard && window.isSecureContext) await navigator.clipboard.writeText(resultText);
+        else {
+          const field = document.createElement('textarea');
+          field.value = resultText;
+          field.style.position = 'fixed';
+          field.style.opacity = '0';
+          document.body.appendChild(field);
+          field.select();
+          document.execCommand('copy');
+          field.remove();
+        }
+      } catch { /* The result image is still downloaded if clipboard access is blocked. */ }
+      setShareMessage(t('cardDownloaded'));
+    } catch (error) {
+      if (error instanceof Error && error.name === 'AbortError') return;
+      setShareMessage(t('shareError'));
     }
   };
 
@@ -992,6 +1221,8 @@ export default function App() {
         onStatsTick={handleStatsTick}
         resetSignal={resetSignal}
         graphicsQuality={graphicsQuality}
+        theme={appSettings.theme}
+        onHaptic={handleHaptic}
       />
 
       {/* Optional support card; it only opens after a deliberate click. */}
@@ -1118,7 +1349,7 @@ export default function App() {
                   <button
                     type="button"
                     aria-pressed={introLanguage === 'bn'}
-                    onClick={() => setIntroLanguage('bn')}
+                    onClick={() => updateAppSettings({ language: 'bn' })}
                     className={`pointer-events-auto rounded-md px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer ${
                       introLanguage === 'bn'
                         ? 'bg-amber-400 text-[#0b0d12]'
@@ -1130,7 +1361,7 @@ export default function App() {
                   <button
                     type="button"
                     aria-pressed={introLanguage === 'en'}
-                    onClick={() => setIntroLanguage('en')}
+                    onClick={() => updateAppSettings({ language: 'en' })}
                     className={`pointer-events-auto rounded-md px-3 py-1.5 text-xs font-bold transition-colors cursor-pointer ${
                       introLanguage === 'en'
                         ? 'bg-amber-400 text-[#0b0d12]'
@@ -1161,7 +1392,7 @@ export default function App() {
             className="max-w-xl rounded-xl border border-emerald-400/60 bg-[#0c1613]/92 px-6 py-3.5 text-center shadow-[0_0_32px_rgba(16,185,129,0.3)]"
           >
             <div className="text-[10px] font-bold uppercase tracking-[0.2em] text-emerald-400 mb-1">
-              Higher Math 100% · Door Open!
+              {appSettings.language === 'bn' ? 'Higher Math ১০০% · দরজা খোলা!' : 'Higher Math 100% · Door Open!'}
             </div>
             <span
               ref={(el) => {
@@ -1169,7 +1400,7 @@ export default function App() {
               }}
               className="text-base sm:text-lg font-extrabold text-emerald-100"
             >
-              Higher Math 100%! Stand up &amp; sprint for the door!
+              {appSettings.language === 'bn' ? 'Higher Math ১০০%! উঠে দরজার দিকে দৌড়াও!' : 'Higher Math 100%! Stand up & sprint for the door!'}
             </span>
           </div>
         </div>
@@ -1197,7 +1428,7 @@ export default function App() {
               <div className="game-stats flex items-center gap-2 sm:gap-3 rounded-lg border border-amber-500/25 bg-[#12151d]/90 px-2.5 py-1.5 sm:px-3.5 sm:py-2 shadow-lg">
                 <div>
                   <div className="text-[9px] sm:text-[10px] font-semibold tracking-wider text-amber-400/75">
-                    Subj
+                    {t('subject')}
                   </div>
                   <div
                     className="text-sm sm:text-xl font-bold leading-none text-amber-300 tabular-nums"
@@ -1209,7 +1440,7 @@ export default function App() {
                 <div className="h-5 sm:h-7 w-px bg-amber-500/20" />
                 <div className="hidden sm:block">
                   <div className="text-[9px] sm:text-[10px] font-semibold tracking-wider text-amber-400/75">
-                    Streak
+                    {t('streak')}
                   </div>
                   <div
                     className="text-sm sm:text-xl font-bold leading-none text-amber-100 tabular-nums"
@@ -1899,7 +2130,7 @@ export default function App() {
             </svg>
 
             <p className="text-sm sm:text-base text-amber-100/85 max-w-xl mb-4 leading-relaxed drop-shadow-[0_2px_6px_rgba(0,0,0,0.95)]">
-              Walk into the exam hall, copy Jubayer&apos;s khata from Bangla to Higher Math while Sir nods off, survive the 99% calculation trap, and sprint out the door when you hit 100%.
+              {t('introDescription')}
             </p>
 
             {/* Required Player Nameplate Input */}
@@ -1908,7 +2139,7 @@ export default function App() {
                 htmlFor="player-name-input"
                 className="block text-xs font-bold uppercase tracking-wider text-amber-300/90 mb-1.5"
               >
-                Your Desk Nameplate <span className="text-amber-100/45 normal-case tracking-normal">(optional)</span>
+                {t('nameplate')} <span className="text-amber-100/45 normal-case tracking-normal">{t('optional')}</span>
               </label>
               <input
                 ref={playerNameInputRef}
@@ -1947,7 +2178,7 @@ export default function App() {
                 onClick={startFromTitle}
                 className="col-span-2 w-full min-w-0 justify-center rounded-lg bg-amber-500 px-4 py-3.5 text-center text-base font-extrabold uppercase tracking-wide text-[#0b0d12] shadow-[0_6px_24px_rgba(245,158,11,0.35)] transition-colors hover:bg-amber-400 active:translate-y-px cursor-pointer sm:col-span-1 sm:w-auto sm:shrink-0 sm:px-7"
               >
-                Enter Exam Hall
+                {t('enterHall')}
               </button>
 
               <button
@@ -1966,9 +2197,19 @@ export default function App() {
                 onClick={() => openLeaderboard()}
                 className="inline-flex w-full min-w-0 items-center justify-center gap-2 rounded-lg border border-sky-400/35 bg-[#101a24]/95 px-4 py-3.5 text-center text-sm font-extrabold text-sky-100 transition-colors hover:border-sky-300 hover:bg-sky-900/45 cursor-pointer sm:w-auto sm:shrink-0"
               >
-                <Trophy className="h-4 w-4 text-amber-300" /> Leaderboard
+                <Trophy className="h-4 w-4 text-amber-300" /> {t('leaderboard')}
               </button>
 
+              <button
+                type="button"
+                aria-expanded={titleMoreOpen}
+                onClick={() => setTitleMoreOpen((open) => !open)}
+                className="col-span-2 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg border border-white/10 bg-[#12151d]/80 px-4 py-2 text-center text-xs font-bold text-amber-100/80 transition-colors hover:border-amber-400/50 sm:hidden"
+              >
+                <MoreHorizontal className="h-4 w-4" /> {titleMoreOpen ? (appSettings.language === 'bn' ? 'কম দেখাও' : 'Less') : t('more')}
+              </button>
+
+              <div className={`${titleMoreOpen ? 'grid' : 'hidden'} col-span-2 grid-cols-2 gap-2 sm:contents`}>
               <button
                 type="button"
                 data-testid="open-tutorial-btn"
@@ -1976,8 +2217,34 @@ export default function App() {
                 className="inline-flex w-full min-w-0 items-center justify-center gap-2 px-4 py-3.5 rounded-lg border border-white/15 bg-[#12151d]/85 hover:border-amber-400/60 text-amber-100/90 font-bold text-sm text-center whitespace-normal transition-colors cursor-pointer sm:w-auto sm:shrink-0"
               >
                 <HelpCircle className="w-4 h-4 text-sky-400" />
-                How to Play
+                {t('howToPlay')}
               </button>
+
+              <button
+                type="button"
+                data-testid="open-settings-btn"
+                onClick={() => setSettingsOpen(true)}
+                className="inline-flex w-full min-w-0 items-center justify-center gap-2 rounded-lg border border-white/15 bg-[#12151d]/85 px-4 py-3.5 text-center text-sm font-bold text-amber-100/90 transition-colors hover:border-amber-400/60 cursor-pointer sm:w-auto sm:shrink-0"
+              >
+                <Settings2 className="h-4 w-4 text-sky-300" /> {t('settings')}
+              </button>
+              <button
+                type="button"
+                data-testid="open-achievements-btn"
+                onClick={() => setAchievementsOpen(true)}
+                className="inline-flex w-full min-w-0 items-center justify-center gap-2 rounded-lg border border-amber-400/25 bg-[#17150f]/90 px-4 py-3.5 text-center text-sm font-bold text-amber-100 transition-colors hover:border-amber-300 cursor-pointer sm:w-auto sm:shrink-0"
+              >
+                <Award className="h-4 w-4 text-amber-300" /> {t('achievements')} ({Object.keys(achievementProgress.unlockedAt).length}/{ACHIEVEMENTS.length})
+              </button>
+              <button
+                type="button"
+                data-testid="open-feedback-btn"
+                onClick={() => { setFeedbackError(''); setFeedbackMessage(''); setFeedbackOpen(true); }}
+                className="inline-flex w-full min-w-0 items-center justify-center gap-2 rounded-lg border border-emerald-400/25 bg-[#101a16]/90 px-4 py-3.5 text-center text-sm font-bold text-emerald-100 transition-colors hover:border-emerald-300 cursor-pointer sm:w-auto sm:shrink-0"
+              >
+                <MessageSquareText className="h-4 w-4" /> {t('feedback')}
+              </button>
+              </div>
             </div>
             <p className="mt-3 max-w-xl text-center text-[11px] leading-relaxed text-amber-100/65 sm:text-left">
               Quick controls: hold the on-screen button or Space to copy; release when Sir turns. No account needed.
@@ -2203,6 +2470,34 @@ export default function App() {
             data-testid="tutorial-modal"
             className="w-full max-w-xl rounded-xl border border-amber-500/45 bg-[#12151d] p-5 sm:p-6 shadow-2xl max-h-[90dvh] overflow-y-auto"
           >
+            {isFirstRunTutorial ? (
+              <div className="mx-auto max-w-md text-center">
+                <div className="mb-3 flex items-center justify-between gap-3">
+                  <span className="text-[10px] font-bold uppercase tracking-[0.18em] text-amber-300">{t('step')} {tutorialStep + 1}/3</span>
+                  <button type="button" onClick={closeTutorialAndPlay} className="text-xs font-bold text-amber-100/60 underline underline-offset-4">{t('skip')}</button>
+                </div>
+                <div className="mb-3 flex justify-center gap-1.5" aria-hidden="true">
+                  {[0, 1, 2].map((step) => <span key={step} className={`h-1.5 w-8 rounded-full ${tutorialStep >= step ? 'bg-amber-400' : 'bg-white/15'}`} />)}
+                </div>
+                <div className="mb-3 text-4xl" aria-hidden="true">{tutorialStep === 0 ? '✍️' : tutorialStep === 1 ? '📊' : '👀'}</div>
+                <h2 className="text-xl font-black text-amber-50">
+                  {t(tutorialStep === 0 ? 'tutorialHoldTitle' : tutorialStep === 1 ? 'tutorialMeterTitle' : 'tutorialSirTitle')}
+                </h2>
+                <p className="mx-auto mt-2 max-w-sm text-sm leading-relaxed text-amber-100/75">
+                  {t(tutorialStep === 0 ? 'tutorialHoldBody' : tutorialStep === 1 ? 'tutorialMeterBody' : 'tutorialSirBody')}
+                </p>
+                {tutorialStep === 0 && (
+                  <div className="mt-5 rounded-xl border border-emerald-400/25 bg-emerald-400/5 p-3">
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-200/80">{appSettings.language === 'bn' ? 'অনুশীলন বোতাম' : 'Practice button'}</p>
+                    <button type="button" onPointerDown={(event) => { event.currentTarget.dataset.pressed = 'true'; }} onPointerUp={(event) => { event.currentTarget.dataset.pressed = 'false'; }} onPointerLeave={(event) => { event.currentTarget.dataset.pressed = 'false'; }} className="mt-2 min-h-12 w-full rounded-lg border border-emerald-300/45 bg-emerald-400/15 px-3 text-xs font-black text-emerald-100 active:bg-emerald-300/30">{appSettings.language === 'bn' ? 'চেপে ধরো, তারপর ছেড়ে দাও' : 'Hold, then release'}</button>
+                  </div>
+                )}
+                <button type="button" data-testid="tutorial-start-btn" onClick={advanceFirstRunTutorial} className="mt-5 min-h-12 w-full rounded-lg bg-amber-400 px-4 py-3 text-sm font-extrabold text-[#11151d]">
+                  {tutorialStep < 2 ? t('next') : t('begin')}
+                </button>
+              </div>
+            ) : (
+            <>
             <div className="flex items-center justify-between gap-3 pb-3 border-b border-white/10">
               <div>
                 <div className="text-[10px] font-bold uppercase tracking-[0.2em] text-amber-400">
@@ -2275,6 +2570,8 @@ export default function App() {
                 {uiStatus === 'paused' ? 'Got It — Start Exam! (Space)' : 'Got It!'}
               </button>
             </div>
+            </>
+            )}
           </div>
         </div>
       )}
@@ -2285,11 +2582,11 @@ export default function App() {
           <div
             role="dialog"
             aria-modal="true"
-            aria-label="Game Paused"
+            aria-label={appSettings.language === 'bn' ? 'গেমে বিরতি' : 'Game Paused'}
             className="w-full max-w-sm rounded-xl border border-amber-500/35 bg-[#12151d] p-6 shadow-2xl text-center"
           >
             <h2 className="text-2xl font-extrabold tracking-tight text-amber-100 mb-1">
-              Class Paused
+              {appSettings.language === 'bn' ? 'ক্লাসে বিরতি' : 'Class Paused'}
             </h2>
             <p className="text-xs tracking-wider text-amber-400/80 mb-6">
               Paper #{activePaperNumber} · {currentPaperCfg.stageName}
@@ -2302,28 +2599,35 @@ export default function App() {
                 onClick={cycleGraphicsMode}
                 className="w-full rounded-lg border border-sky-400/30 bg-sky-950/30 py-2.5 text-sky-200 font-bold uppercase tracking-wider text-xs cursor-pointer hover:border-sky-300"
               >
-                Graphics Quality: {graphicsQuality === 'medium' ? 'Medium' : graphicsQuality}
+                {t('graphics')}: {graphicsQuality === 'medium' ? 'MED' : graphicsQuality.toUpperCase()}
+              </button>
+              <button
+                type="button"
+                onClick={() => setSettingsOpen(true)}
+                className="w-full rounded-lg border border-white/10 bg-black/20 py-2 text-amber-100/80 text-xs font-bold"
+              >
+                <Settings2 className="mr-2 inline h-4 w-4" /> {t('settings')}
               </button>
               <button
                 type="button"
                 onClick={togglePause}
                 className="w-full py-3 rounded-lg bg-amber-500 hover:bg-amber-400 text-[#0b0d12] font-bold uppercase tracking-wider text-sm cursor-pointer"
               >
-                Resume (P)
+                {t('resume')} (P)
               </button>
               <button
                 type="button"
                 onClick={startOrRestartGame}
                 className="w-full py-2.5 rounded-lg border border-amber-500/30 bg-[#1a1e29] hover:border-amber-400 text-amber-100 font-semibold uppercase tracking-wider text-xs cursor-pointer"
               >
-                Restart This Subject (R)
+                {t('restartSubject')} (R)
               </button>
               <button
                 type="button"
                 onClick={returnToTitle}
                 className="w-full py-2.5 rounded-lg border border-white/10 bg-transparent hover:bg-white/5 text-amber-100/75 font-semibold uppercase tracking-wider text-xs cursor-pointer"
               >
-                Back to Title
+                {t('backTitle')}
               </button>
             </div>
           </div>
@@ -2336,14 +2640,14 @@ export default function App() {
           <div
             role="dialog"
             aria-modal="true"
-            aria-label={
+              aria-label={
               uiStatus === 'won' && snapshot.isHigherMath
-                ? 'Exam Hall Escaped'
+                ? (appSettings.language === 'bn' ? 'পরীক্ষার হল থেকে পালিয়েছে' : 'Exam Hall Escaped')
                 : uiStatus === 'won'
-                ? 'Subject Cleared'
+                ? (appSettings.language === 'bn' ? 'বিষয় শেষ' : 'Subject Cleared')
                 : uiStatus === 'timeout'
-                ? 'Time Up'
-                : 'Caught by Sir'
+                ? (appSettings.language === 'bn' ? 'সময় শেষ' : 'Time Up')
+                : (appSettings.language === 'bn' ? 'স্যারের হাতে ধরা' : 'Caught by Sir')
             }
             data-testid="gameover-modal"
             className={`portrait-result my-auto min-w-0 max-h-[90dvh] w-full max-w-md overflow-x-hidden overflow-y-auto rounded-xl border p-4 sm:p-6 shadow-2xl text-center ${
@@ -2364,20 +2668,20 @@ export default function App() {
               }`}
             >
               {uiStatus === 'won' && snapshot.isHigherMath
-                ? `6/${TOTAL_SUBJECTS} Higher Math Conquered · Escaped!`
+                ? (appSettings.language === 'bn' ? `৬/${TOTAL_SUBJECTS} Higher Math শেষ · পালিয়ে গেছ!` : `6/${TOTAL_SUBJECTS} Higher Math Conquered · Escaped!`)
                 : uiStatus === 'won'
-                ? `${snapshot.stageName} Complete · Streak ${snapshot.streak}`
+                ? (appSettings.language === 'bn' ? `${snapshot.stageName} শেষ · টানা জয় ${snapshot.streak}` : `${snapshot.stageName} Complete · Streak ${snapshot.streak}`)
                 : uiStatus === 'timeout'
-                ? `${snapshot.stageName} · Time Shesh!`
-                : `${snapshot.stageName} · Dhora Khaiso!`}
+                ? (appSettings.language === 'bn' ? `${snapshot.stageName} · সময় শেষ!` : `${snapshot.stageName} · Time Up!`)
+                : (appSettings.language === 'bn' ? `${snapshot.stageName} · ধরা খেয়েছ!` : `${snapshot.stageName} · Caught!`)}
             </div>
 
             <h2 className="result-title break-words text-2xl sm:text-3xl font-black tracking-tight text-amber-50 mb-2">
               {uiStatus === 'won' && snapshot.isHigherMath
-                ? 'Escaped the Exam Hall!'
+                ? (appSettings.language === 'bn' ? 'পরীক্ষার হল থেকে পালালে!' : 'Escaped the Exam Hall!')
                 : uiStatus === 'won'
-                ? `${snapshot.subjectName} Submitted!`
-                : snapshot.caughtMessage || 'Ki likhteso dekhi? Khata dao!'}
+                ? (appSettings.language === 'bn' ? `${snapshot.subjectName} জমা হয়েছে!` : `${snapshot.subjectName} Submitted!`)
+                : snapshot.caughtMessage || (appSettings.language === 'bn' ? 'কী লিখছ? খাতা দাও!' : 'What are you writing? Hand over the paper!')}
             </h2>
 
             {uiStatus === 'won' && (
@@ -2433,14 +2737,27 @@ export default function App() {
               </div>
             )}
 
+            {newlyUnlockedAchievements.length > 0 && (
+              <div className="mb-4 rounded-lg border border-amber-300/45 bg-amber-400/10 px-3 py-2 text-left">
+                <p className="text-[10px] font-extrabold uppercase tracking-wider text-amber-200/75">{appSettings.language === 'bn' ? 'নতুন অর্জন!' : 'Achievement unlocked!'}</p>
+                <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
+                  {newlyUnlockedAchievements.map((id) => {
+                    const achievement = ACHIEVEMENTS.find((item) => item.id === id);
+                    const key = ({ first_escape: 'firstEscape', no_fail_escape: 'noFailEscape', star_scholar: 'starScholar', close_call_pro: 'closeCallPro' } as const)[id];
+                    return achievement ? <span key={id} className="text-xs font-bold text-amber-100">{achievement.icon} {t(key)}</span> : null;
+                  })}
+                </div>
+              </div>
+            )}
+
             <div className="result-stats grid grid-cols-2 sm:grid-cols-4 gap-2 my-4 sm:my-5">
               <div className="result-stat-card rounded-lg border border-white/10 bg-[#0c0e13] py-3 px-1.5">
                 <div className="result-stat-label text-[10px] uppercase tracking-[0.13em] text-amber-200/60">
                   {uiStatus === 'won' && snapshot.isHigherMath
-                    ? 'Subjects'
+                    ? t('subjects')
                     : uiStatus === 'won'
-                    ? 'Streak'
-                    : 'Progress'}
+                    ? t('streak')
+                    : t('progress')}
                 </div>
                 <div className="result-stat-value text-lg font-extrabold text-amber-300 tabular-nums mt-0.5">
                   {uiStatus === 'won' && snapshot.isHigherMath
@@ -2452,7 +2769,7 @@ export default function App() {
               </div>
               <div className="result-stat-card rounded-lg border border-white/10 bg-[#0c0e13] py-3 px-1.5">
                 <div className="result-stat-label text-[10px] uppercase tracking-[0.13em] text-amber-200/60">
-                  Run Score
+                  {t('score')}
                 </div>
                 <div className="result-stat-value text-lg font-extrabold text-emerald-300 tabular-nums mt-0.5">
                   {uiStatus === 'won' ? snapshot.runScore : snapshot.score}
@@ -2460,7 +2777,7 @@ export default function App() {
               </div>
               <div className="result-stat-card rounded-lg border border-white/10 bg-[#0c0e13] py-3 px-1.5">
                 <div className="result-stat-label text-[10px] uppercase tracking-[0.13em] text-amber-200/60">
-                  Close Calls
+                  {t('closeCalls')}
                 </div>
                 <div className="result-stat-value text-lg font-extrabold text-amber-400 tabular-nums mt-0.5">
                   {snapshot.closeCalls}
@@ -2469,10 +2786,10 @@ export default function App() {
               <div className="result-stat-card rounded-lg border border-white/10 bg-[#0c0e13] py-3 px-1.5">
                 <div className="result-stat-label text-[10px] uppercase tracking-[0.13em] text-amber-200/60">
                   {uiStatus === 'won' && snapshot.isHigherMath
-                    ? 'Clear Time'
+                    ? t('clearTime')
                     : uiStatus === 'won'
-                    ? 'Time Left'
-                    : 'Best Fail'}
+                    ? t('timeLeft')
+                    : t('bestFail')}
                 </div>
                 <div className="result-stat-value text-lg font-extrabold text-amber-100 tabular-nums mt-0.5">
                   {uiStatus === 'won' && snapshot.isHigherMath
@@ -2542,6 +2859,19 @@ export default function App() {
 
             <div className="result-actions grid min-w-0 grid-cols-2 items-stretch gap-2.5 sm:flex sm:flex-wrap sm:items-center sm:gap-3">
               {uiStatus === 'won' && snapshot.isHigherMath && (
+                <div className="col-span-2 flex flex-col gap-1 sm:basis-full">
+                  <button
+                    type="button"
+                    data-testid="share-result-card-btn"
+                    onClick={handleShareResult}
+                    className="inline-flex min-h-11 items-center justify-center gap-2 rounded-lg border border-emerald-300/35 bg-emerald-400/10 px-3 py-2 text-sm font-bold text-emerald-100 transition-colors hover:bg-emerald-400/20"
+                  >
+                    <Share2 className="h-4 w-4" /> {t('shareResult')}
+                  </button>
+                  {shareMessage && <p role="status" className="text-center text-[11px] text-emerald-200/80">{shareMessage}</p>}
+                </div>
+              )}
+              {uiStatus === 'won' && snapshot.isHigherMath && (
                 <button
                   type="button"
                   data-testid="submit-leaderboard-score-btn"
@@ -2559,7 +2889,7 @@ export default function App() {
                   onClick={() => requestStartStageRun(0)}
                   className="col-span-2 min-h-12 min-w-0 py-3.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-[#09120e] font-extrabold text-sm uppercase tracking-wider whitespace-normal break-words cursor-pointer transition-colors sm:basis-full"
                 >
-                  Play Again
+                  {t('playAgain')}
                 </button>
               ) : uiStatus === 'won' ? (
                 <button
@@ -2586,7 +2916,7 @@ export default function App() {
                   onClick={startOrRestartGame}
                   className="min-w-0 flex-1 px-3 py-3.5 rounded-lg border border-white/15 bg-transparent hover:bg-white/5 text-amber-100/80 font-semibold text-xs uppercase tracking-wider whitespace-normal break-words cursor-pointer"
                 >
-                  Restart Subject (R)
+                  {t('restartSubject')} (R)
                 </button>
               )}
               <button
@@ -2594,10 +2924,127 @@ export default function App() {
                 onClick={returnToTitle}
                 className="min-h-12 min-w-0 flex-1 rounded-lg border border-white/15 bg-transparent px-3 py-3.5 hover:bg-white/5 text-amber-100/80 font-semibold text-xs uppercase tracking-wider whitespace-normal break-words cursor-pointer"
               >
-                Title
+                {t('backTitle')}
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {settingsOpen && (
+        <div className="fixed inset-0 z-[75] flex items-center justify-center bg-[#07090e]/85 p-3 sm:p-5">
+          <section role="dialog" aria-modal="true" aria-labelledby="settings-title" className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-2xl border border-amber-400/25 bg-[#10151d] p-4 shadow-2xl sm:p-5">
+            <div className="mb-4 flex items-start justify-between gap-3">
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-sky-300/70">{t('settingsSaved')}</p>
+                <h2 id="settings-title" className="mt-1 text-xl font-black text-amber-50">{t('settingsTitle')}</h2>
+              </div>
+              <button type="button" aria-label={t('close')} onClick={() => setSettingsOpen(false)} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-white/10 text-amber-100/70 hover:bg-white/5"><X className="h-4 w-4" /></button>
+            </div>
+
+            <div className="space-y-4">
+              <div>
+                <p className="mb-1.5 text-xs font-bold text-amber-100/80">{t('language')}</p>
+                <div className="grid grid-cols-2 gap-2">
+                  {(['bn', 'en'] as const).map((language) => (
+                    <button key={language} type="button" aria-pressed={appSettings.language === language} onClick={() => updateAppSettings({ language })} className={`min-h-11 rounded-lg border px-3 text-sm font-bold ${appSettings.language === language ? 'border-amber-300 bg-amber-400 text-[#10151d]' : 'border-white/10 bg-black/20 text-amber-100/75'}`}>
+                      {language === 'bn' ? 'বাংলা' : 'English'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <div className="mb-1.5 flex items-center justify-between gap-2">
+                  <p className="text-xs font-bold text-amber-100/80">{t('theme')}</p>
+                  <span className="text-[10px] text-amber-100/45">{t('themeDescription')}</span>
+                </div>
+                <div className="grid grid-cols-3 gap-2">
+                  {([
+                    ['classic', 'classic'], ['night', 'night'], ['mint', 'mint'],
+                  ] as const).map(([theme, key]) => (
+                    <button key={theme} type="button" aria-pressed={appSettings.theme === theme} onClick={() => updateAppSettings({ theme: theme as ClassroomTheme })} className={`min-h-11 rounded-lg border px-2 text-xs font-bold ${appSettings.theme === theme ? 'border-emerald-300 bg-emerald-400/20 text-emerald-100' : 'border-white/10 bg-black/20 text-amber-100/70'}`}>
+                      {t(key)}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <div className="mb-1 flex items-center justify-between text-xs font-bold text-amber-100/80">
+                  <label htmlFor="sound-volume">{t('volume')}</label><span>{Math.round(appSettings.volume * 100)}%</span>
+                </div>
+                <input id="sound-volume" data-testid="sound-volume-slider" type="range" min="0" max="1" step="0.05" value={appSettings.volume} onChange={(event) => updateAppSettings({ volume: Number(event.target.value) })} className="w-full accent-amber-400" />
+                <label className="mt-2 flex min-h-10 items-center justify-between gap-3 rounded-lg border border-white/10 bg-black/15 px-3 text-xs font-semibold text-amber-100/75">
+                  <span>{isMuted ? (appSettings.language === 'bn' ? 'সাউন্ড বন্ধ' : 'Sound muted') : (appSettings.language === 'bn' ? 'সাউন্ড চালু' : 'Sound on')}</span>
+                  <input type="checkbox" checked={!isMuted} onChange={(event) => { audioRef.current.setMuted(!event.target.checked); updateAppSettings({ muted: !event.target.checked }); }} className="h-4 w-4 accent-amber-400" />
+                </label>
+              </div>
+
+              <div className="flex min-h-11 items-center justify-between gap-3 rounded-lg border border-white/10 bg-black/15 px-3">
+                <div>
+                  <p className="text-xs font-bold text-amber-100/80">{t('haptics')}</p>
+                  {typeof navigator !== 'undefined' && typeof navigator.vibrate !== 'function' && <p className="text-[10px] text-amber-100/45">{appSettings.language === 'bn' ? 'এই browser-এ নেই' : 'Not supported by this browser'}</p>}
+                </div>
+                <button type="button" aria-pressed={appSettings.haptics} onClick={() => updateAppSettings({ haptics: !appSettings.haptics })} className={`min-w-16 rounded-md px-3 py-1.5 text-xs font-bold ${appSettings.haptics ? 'bg-emerald-400 text-[#08130e]' : 'bg-white/10 text-amber-100/60'}`}>
+                  {appSettings.haptics ? t('hapticsOn') : t('hapticsOff')}
+                </button>
+              </div>
+
+              <button type="button" onClick={cycleGraphicsMode} className="min-h-11 w-full rounded-lg border border-sky-400/30 bg-sky-950/25 px-3 py-2 text-xs font-bold uppercase tracking-wider text-sky-100">
+                {t('graphics')}: {graphicsQuality === 'medium' ? 'MED' : graphicsQuality.toUpperCase()}
+              </button>
+              <button type="button" onClick={() => setSettingsOpen(false)} className="min-h-11 w-full rounded-lg bg-amber-400 px-3 py-2 text-sm font-extrabold text-[#11151d]">{t('close')}</button>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {achievementsOpen && (
+        <div className="fixed inset-0 z-[75] flex items-center justify-center bg-[#07090e]/85 p-3 sm:p-5">
+          <section role="dialog" aria-modal="true" aria-labelledby="achievements-title" className="max-h-[90dvh] w-full max-w-md overflow-y-auto rounded-2xl border border-amber-400/25 bg-[#10151d] p-4 shadow-2xl sm:p-5">
+            <div className="mb-4 flex items-start justify-between gap-3">
+              <div><p className="text-[10px] font-bold uppercase tracking-[0.18em] text-amber-300/70">{Object.keys(achievementProgress.unlockedAt).length}/{ACHIEVEMENTS.length}</p><h2 id="achievements-title" className="mt-1 text-xl font-black text-amber-50">{t('achievements')}</h2></div>
+              <button type="button" aria-label={t('close')} onClick={() => setAchievementsOpen(false)} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-white/10 text-amber-100/70 hover:bg-white/5"><X className="h-4 w-4" /></button>
+            </div>
+            <div className="space-y-2">
+              {ACHIEVEMENTS.map((achievement) => {
+                const unlockedAt = achievementProgress.unlockedAt[achievement.id];
+                const nameKey = ({ first_escape: 'firstEscape', no_fail_escape: 'noFailEscape', star_scholar: 'starScholar', close_call_pro: 'closeCallPro' } as const)[achievement.id];
+                const descriptionKey = ({ first_escape: 'achievementFirstEscape', no_fail_escape: 'achievementNoFail', star_scholar: 'achievementStars', close_call_pro: 'achievementCloseCall' } as const)[achievement.id];
+                return (
+                  <div key={achievement.id} className={`flex items-start gap-3 rounded-xl border p-3 ${unlockedAt ? 'border-amber-400/35 bg-amber-400/5' : 'border-white/8 bg-black/15 opacity-60'}`}>
+                    <span className="text-xl" aria-hidden="true">{unlockedAt ? achievement.icon : '🔒'}</span>
+                    <div className="min-w-0"><p className="text-sm font-extrabold text-amber-50">{t(nameKey)}</p><p className="mt-0.5 text-xs leading-relaxed text-amber-100/65">{t(descriptionKey)}</p></div>
+                    {unlockedAt && <span className="ml-auto shrink-0 text-[9px] font-bold uppercase text-emerald-300">✓</span>}
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        </div>
+      )}
+
+      {feedbackOpen && (
+        <div className="fixed inset-0 z-[80] flex items-center justify-center bg-[#07090e]/85 p-3 sm:p-5">
+          <section role="dialog" aria-modal="true" aria-labelledby="feedback-title" className="w-full max-w-md rounded-2xl border border-emerald-400/25 bg-[#10151d] p-4 shadow-2xl sm:p-5">
+            <div className="mb-4 flex items-start justify-between gap-3">
+              <h2 id="feedback-title" className="text-xl font-black text-amber-50">{t('feedbackTitle')}</h2>
+              <button type="button" aria-label={t('close')} onClick={() => setFeedbackOpen(false)} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-white/10 text-amber-100/70 hover:bg-white/5"><X className="h-4 w-4" /></button>
+            </div>
+            <label htmlFor="feedback-type" className="mb-1.5 block text-xs font-bold text-amber-100/75">{t('feedbackType')}</label>
+            <select id="feedback-type" value={feedbackType} onChange={(event) => setFeedbackType(event.target.value as 'bug' | 'idea' | 'other')} className="mb-3 min-h-11 w-full rounded-lg border border-white/15 bg-[#090c12] px-3 text-sm text-amber-50">
+              <option value="bug">{t('feedbackBug')}</option><option value="idea">{t('feedbackIdea')}</option><option value="other">{t('feedbackOther')}</option>
+            </select>
+            <textarea value={feedbackText} onChange={(event) => setFeedbackText(event.target.value.slice(0, 500))} maxLength={500} rows={4} placeholder={t('feedbackPlaceholder')} className="w-full resize-y rounded-lg border border-white/15 bg-[#090c12] p-3 text-sm leading-relaxed text-amber-50 outline-none focus:border-emerald-300" />
+            <p className="mt-1 text-right text-[10px] tabular-nums text-amber-100/45">{feedbackText.length}/500</p>
+            <p className="mt-1 text-[10px] leading-relaxed text-amber-100/50">{appSettings.language === 'bn' ? 'নাম, ফোন নম্বর বা অন্য ব্যক্তিগত তথ্য দিও না।' : 'Please don’t include your name, phone number, or other personal details.'}</p>
+            {feedbackMessage && <p role="status" className="mt-3 text-xs font-bold text-emerald-300">{feedbackMessage}</p>}
+            {feedbackError && <p role="status" className="mt-3 text-xs text-amber-200">{feedbackError}</p>}
+            <button type="button" disabled={feedbackSending || feedbackText.trim().length < 5} onClick={handleSendFeedback} className="mt-3 min-h-11 w-full rounded-lg bg-emerald-400 px-3 py-2 text-sm font-extrabold text-[#08130e] disabled:opacity-50">
+              {feedbackSending ? 'Sending…' : t('feedbackSend')}
+            </button>
+          </section>
         </div>
       )}
 

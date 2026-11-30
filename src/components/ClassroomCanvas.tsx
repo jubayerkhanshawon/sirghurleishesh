@@ -49,6 +49,7 @@ import {
   GRAPHICS_QUALITY_PROFILES,
   GraphicsQuality,
 } from '../game/graphicsQuality';
+import { ClassroomTheme } from '../game/appSettings';
 
 export interface HudLiveRefs {
   progressFill: HTMLDivElement | null;
@@ -119,6 +120,8 @@ interface ClassroomCanvasProps {
   onStatsTick: (bestProgress: number, fails: number) => void;
   resetSignal: number;
   graphicsQuality: GraphicsQuality;
+  theme: ClassroomTheme;
+  onHaptic: (pattern: number | number[]) => void;
 }
 
 const _camTargetPos = new THREE.Vector3();
@@ -151,12 +154,18 @@ export function ClassroomCanvas({
   onStatsTick,
   resetSignal,
   graphicsQuality,
+  theme,
+  onHaptic,
 }: ClassroomCanvasProps) {
   const mountRef = useRef<HTMLDivElement | null>(null);
   const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
   const isSoftwareGlRef = useRef(false);
   const graphicsQualityRef = useRef(graphicsQuality);
   graphicsQualityRef.current = graphicsQuality;
+  const themeRef = useRef(theme);
+  themeRef.current = theme;
+  const onHapticRef = useRef(onHaptic);
+  onHapticRef.current = onHaptic;
   const environmentTargetRef = useRef<THREE.WebGLRenderTarget | null>(null);
   const sceneRefsRef = useRef<ReturnType<typeof buildClassroomScene> | null>(null);
   const sweatSystemRef = useRef(new SweatDropletSystem());
@@ -342,7 +351,7 @@ export function ClassroomCanvas({
     _currentLook.set(0.1, 1.06, -3.2);
     camera.lookAt(_currentLook);
 
-    const sceneRefs = buildClassroomScene(renderer, isSoftwareGl, initialQuality);
+    const sceneRefs = buildClassroomScene(renderer, isSoftwareGl, initialQuality, themeRef.current);
     applyDeskCosmetics(sceneRefs.playerDesk, equippedCosmeticsRef.current);
     sceneRefs.updateStudentNames(playerNameRef.current, false);
     sceneRefsRef.current = sceneRefs;
@@ -428,12 +437,14 @@ export function ClassroomCanvas({
           audioRef.current.playDrowsySnort();
         } else if (ev.type === 'wake_start') {
           audioRef.current.playWakeUp();
+          onHapticRef.current(24);
         } else if (ev.type === 'turn_start') {
           audioRef.current.playTurnSting(sim.progress >= 75 || sim.isHigherMath);
         } else if (ev.type === 'fakeout_snap_back' || ev.type === 'lingering_snap_back') {
           audioRef.current.playTurnSting(true);
         } else if (ev.type === 'close_call') {
           audioRef.current.playCloseCallBonus();
+          onHapticRef.current([18, 28, 18]);
         } else if (ev.type === 'higher_math_slip') {
           audioRef.current.playCalculationSlip();
         } else if (ev.type === 'timeout') {
@@ -1446,6 +1457,10 @@ export function ClassroomCanvas({
       isSoftwareGlRef.current = false;
     };
   }, [simRef, holdingWriteRef, hudRefs, audioRef]);
+
+  useEffect(() => {
+    sceneRefsRef.current?.setTheme(theme);
+  }, [theme]);
 
   useEffect(() => {
     const renderer = rendererRef.current;

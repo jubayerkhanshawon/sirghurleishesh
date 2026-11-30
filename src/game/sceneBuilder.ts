@@ -11,6 +11,8 @@ import {
   GRAPHICS_QUALITY_PROFILES,
   GraphicsQuality,
 } from './graphicsQuality';
+import { ClassroomTheme } from './appSettings';
+import { CLASSROOM_THEME_PALETTES } from './classroomThemes';
 
 export interface TeacherRig {
   root: THREE.Group;
@@ -153,6 +155,7 @@ export interface ClassroomSceneRefs {
   updateStudentNames: (playerName: string, rerollClassmates?: boolean) => void;
   updateClassmateInstances: (index: number, x: number, y: number, z: number, rotationY: number) => void;
   setGraphicsQuality: (quality: GraphicsQuality) => void;
+  setTheme: (theme: ClassroomTheme) => void;
   dispose: () => void;
 }
 
@@ -1873,7 +1876,8 @@ function createAtmosphereDust(
 export function buildClassroomScene(
   renderer: THREE.WebGLRenderer,
   isSoftwareGl: boolean,
-  quality: GraphicsQuality
+  quality: GraphicsQuality,
+  initialTheme: ClassroomTheme = 'classic'
 ): ClassroomSceneRefs {
   const disposables: Array<{ dispose: () => void }> = [];
   const track = <T extends { dispose: () => void }>(item: T): T => {
@@ -3018,7 +3022,26 @@ export function buildClassroomScene(
     }
   });
 
+  let activeTheme = initialTheme;
+  let activeQuality = quality;
+  const applyTheme = (theme: ClassroomTheme) => {
+    activeTheme = theme;
+    const palette = CLASSROOM_THEME_PALETTES[theme];
+    bgColor.setHex(palette.background);
+    fog.color.setHex(palette.fog);
+    wallMat.color.setHex(activeQuality === 'low' ? palette.wall : theme === 'classic' ? 0xffffff : palette.wall);
+    floorMat.color.setHex(palette.floor);
+    otherDeskMat.color.setHex(activeQuality === 'low' ? palette.desks : theme === 'classic' ? 0xffffff : palette.desks);
+    hemi.color.setHex(palette.sky);
+    hemi.groundColor.setHex(palette.ground);
+    keyLight.color.setHex(palette.keyLight);
+    boardGlowLight.color.setHex(palette.boardGlow);
+    windowGlowMat.color.setHex(theme === 'night' ? 0x7e9fff : theme === 'mint' ? 0xb8f0d8 : 0xb7ddf4);
+    windowPoolMat.color.setHex(theme === 'night' ? 0x8ba9ff : theme === 'mint' ? 0xa8e9c2 : 0x8bc6e8);
+  };
+
   const setGraphicsQuality = (nextQuality: GraphicsQuality) => {
+    activeQuality = nextQuality;
     const nextProfile = GRAPHICS_QUALITY_PROFILES[nextQuality];
     const hasSurfaceDetail = nextQuality !== 'low';
     const detail = nextQuality === 'high' ? 1 : nextQuality === 'medium' ? 0.55 : 0;
@@ -3084,8 +3107,11 @@ export function buildClassroomScene(
     }
     confetti.setCount(nextProfile.confettiCount);
     writingParticles.setCount(nextProfile.writingParticleCount);
+    applyTheme(activeTheme);
   };
   setGraphicsQuality(quality);
+
+  const setTheme = (theme: ClassroomTheme) => applyTheme(theme);
 
   const dispose = () => {
     disposables.forEach((d) => d.dispose());
@@ -3126,6 +3152,7 @@ export function buildClassroomScene(
     updateStudentNames,
     updateClassmateInstances,
     setGraphicsQuality,
+    setTheme,
     dispose,
   };
 }

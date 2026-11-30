@@ -310,6 +310,7 @@ export const HIGHER_MATH_SLIP_TRIGGER = 97.5;
 export const HIGHER_MATH_SLIP_TARGET = 82;
 export const SIR_BASE_Z = -4.35;
 export const SIR_PATROL_Z = -2.15;
+const SIR_CHEMISTRY_PATROL_Z = -3.1;
 export const HIGHER_MATH_SLIP_MESSAGE =
   'Higher Math-er formula bhul! 82% e abar hisab koro!';
 
@@ -965,15 +966,16 @@ export function stepGameSim(
     return events;
   }
 
-  // Step Sir's Rage-Bait AI State Machine + Classroom Aisle Patrol (Levels 5 & 6)
-  if (cfg.stageIndex >= 4) {
+  // Chemistry introduces a short aisle fake-out; Biology and Higher Math retain the full patrol.
+  if (cfg.stageIndex >= 3) {
     const patrolForward =
       state.sirPhase === 'TURNING_TO_CLASS' ||
       state.sirPhase === 'STARING' ||
       state.sirPhase === 'SNAP_BACK';
+    const patrolTarget = cfg.stageIndex === 3 ? SIR_CHEMISTRY_PATROL_Z : SIR_PATROL_Z;
     state.sirZ = moveAngleToward(
       state.sirZ,
-      patrolForward ? SIR_PATROL_Z : SIR_BASE_Z,
+      patrolForward ? patrolTarget : SIR_BASE_Z,
       dt * (patrolForward ? 1.55 : 2.1)
     );
   } else {

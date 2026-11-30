@@ -14,3 +14,7 @@ The game includes a Vercel API endpoint and Supabase SQL schema for a public top
 The public web app only talks to `/api/leaderboard`; the service-role key is read on the server. Until the project and variables are configured, the leaderboard shows an unavailable message and the rest of the game works normally.
 
 Scores are accepted from the client after a completed run and basic range checks. This is suitable for a casual friends leaderboard, not a tamper-proof competition: a determined player can alter browser code and submit a made-up score. Strong verification would require sending replayable game actions and validating them server-side.
+
+## Player feedback
+
+The same SQL file also creates a private `player_feedback` table for the optional in-game feedback form. If the leaderboard schema was already installed before this table was added, run the updated `supabase/leaderboard.sql` once in Supabase SQL Editor. Feedback stores only the selected category, message (5–500 characters), and submission time. The game does not request a name or contact details. The form is disabled gracefully until the same Vercel Supabase environment variables are available.
