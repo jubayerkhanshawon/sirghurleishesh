@@ -12,7 +12,7 @@ Copy six exam papers while your sleepy teacher naps, then make a clean escape. O
 
 The exam hall is quiet… maybe too quiet. In this playful classroom stealth game, sneak a look at your classmate’s answers, manage suspicion, and finish six subjects: Bangla, English, Physics, Chemistry, Biology, and the Higher Math finale. Sir is dozing, but sudden wake-ups, noise, and tricky timing can end your run. Clear Higher Math, dodge its last-minute score trap, and escape through the door.
 
-Play with keyboard or touch controls, choose a graphics mode for your device, and try the daily challenge. Share a challenge link with a friend and compare scores. The classroom and sound effects are generated in the browser.
+Play with keyboard or touch controls, choose a graphics mode for your device, and compare six-subject clear scores on the global leaderboard. The classroom and sound effects are generated in the browser.
 
 ## Controls to list
 
@@ -45,6 +45,6 @@ Capture real gameplay at the same aspect ratio and resolution. Avoid browser chr
 2. 3–8s: quick peek-and-release clips; show the suspicion meter rising and falling.
 3. 8–13s: jump through varied subject boards and one funny near-wake-up.
 4. 13–17s: Higher Math slip trap, then successful door escape.
-5. End card: game title, “Play today’s challenge,” and the game URL.
+5. End card: game title, “Post your score to the leaderboard,” and the game URL.
 
 Use captured gameplay and captions so the trailer still makes sense with sound off. Don’t claim device support or performance levels that haven’t been checked on those devices.

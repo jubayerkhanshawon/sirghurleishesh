@@ -1,0 +1,16 @@
+# Global leaderboard setup
+
+The game includes a Vercel API endpoint and Supabase SQL schema for a public top-score board. It only submits when a player deliberately chooses **Submit score**, after clearing all six subjects. Entries contain a chosen nickname and score; no account or contact details are collected. A nickname keeps the same player's best score.
+
+## Turn it on
+
+1. Create a Supabase project in your own account.
+2. Open Supabase **SQL Editor** and run [`../supabase/leaderboard.sql`](../supabase/leaderboard.sql).
+3. In Vercel project settings, add these Production environment variables from the Supabase project's API settings:
+   - `SUPABASE_URL` — the project URL.
+   - `SUPABASE_SERVICE_ROLE_KEY` — the server-side service role key. Keep this key in Vercel's environment settings; never put it in the browser or commit it to GitHub.
+4. Redeploy the Vercel project.
+
+The public web app only talks to `/api/leaderboard`; the service-role key is read on the server. Until the project and variables are configured, the leaderboard shows an unavailable message and the rest of the game works normally.
+
+Scores are accepted from the client after a completed run and basic range checks. This is suitable for a casual friends leaderboard, not a tamper-proof competition: a determined player can alter browser code and submit a made-up score. Strong verification would require sending replayable game actions and validating them server-side.

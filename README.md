@@ -32,7 +32,7 @@ The included `vercel.json` routes app paths back to `index.html` for client-side
 
 ## Play offline
 
-The production build includes a service worker and web app manifest. Open the game once while connected and keep the page open until **Offline play is ready on this device** appears. After that, the game can be opened and played offline on supported desktop and mobile browsers. For a phone home-screen shortcut, use the browser's **Add to Home Screen** option. Offline saves remain on that device in its browser storage; the daily challenge follows the Bangladesh calendar date, and opening shared challenge links requires a connection.
+The production build includes a service worker and web app manifest. Open the game once while connected and keep the page open until **Offline play is ready on this device** appears. After that, the game can be opened and played offline on supported desktop and mobile browsers. For a phone home-screen shortcut, use the browser's **Add to Home Screen** option. Offline saves remain on that device in its browser storage. The global leaderboard needs an internet connection.
 
 ## Search and social previews
 

@@ -23,11 +23,6 @@ export interface TeacherRig {
   leftLid: THREE.Mesh;
   rightLid: THREE.Mesh;
   glassesMat: THREE.MeshStandardMaterial;
-  alertGroup: THREE.Group;
-  alertWarningMesh: THREE.Mesh;
-  alertDangerMesh: THREE.Mesh;
-  sleepZGroup: THREE.Group;
-  sleepZMeshes: THREE.Mesh[];
   faceTargetWorld: THREE.Vector3;
 }
 
@@ -1088,79 +1083,6 @@ function createTeacherRig(
   ruler.position.set(0, -0.4, -0.24);
   leftArmPivot.add(ruler);
 
-  // Floating 3D Status Indicator above Sir's head
-  const alertGroup = new THREE.Group();
-  alertGroup.position.set(0, 2.38, 0);
-  root.add(alertGroup);
-
-  const alertWarningMesh = new THREE.Mesh(
-    track(new THREE.OctahedronGeometry(0.18, 0)),
-    track(
-      new THREE.MeshStandardMaterial({
-        color: 0xfbbf24,
-        emissive: 0xf59e0b,
-        emissiveIntensity: 1.4,
-        roughness: 0.15,
-      })
-    )
-  );
-  alertWarningMesh.visible = false;
-  alertGroup.add(alertWarningMesh);
-
-  const alertDangerMesh = new THREE.Mesh(
-    track(new THREE.OctahedronGeometry(0.22, 0)),
-    track(
-      new THREE.MeshStandardMaterial({
-        color: 0xf87171,
-        emissive: 0xef4444,
-        emissiveIntensity: 1.8,
-        roughness: 0.12,
-      })
-    )
-  );
-  alertDangerMesh.visible = false;
-  alertGroup.add(alertDangerMesh);
-
-  // Floating 3D "Zzz" Sleeping Indicator
-  const sleepZGroup = new THREE.Group();
-  sleepZGroup.position.set(0.3, 2.16, 0.05);
-  sleepZGroup.visible = false;
-  root.add(sleepZGroup);
-
-  const sleepZMeshes: THREE.Mesh[] = [];
-  const zGeo = track(new THREE.PlaneGeometry(0.26, 0.26));
-  const zLabels = ['Z', 'z', 'z'];
-  for (let zi = 0; zi < 3; zi++) {
-    const zCanv = document.createElement('canvas');
-    zCanv.width = 128;
-    zCanv.height = 128;
-    const zCtx = zCanv.getContext('2d')!;
-    zCtx.clearRect(0, 0, 128, 128);
-    zCtx.strokeStyle = '#075985';
-    zCtx.lineWidth = 12;
-    zCtx.font = 'bold 92px Georgia, serif';
-    zCtx.textAlign = 'center';
-    zCtx.textBaseline = 'middle';
-    zCtx.strokeText(zLabels[zi], 64, 68);
-    zCtx.fillStyle = zi === 0 ? '#e0f2fe' : '#7dd3fc';
-    zCtx.fillText(zLabels[zi], 64, 68);
-    const zTex = track(new THREE.CanvasTexture(zCanv));
-    zTex.colorSpace = THREE.SRGBColorSpace;
-    const zMat = track(
-      new THREE.MeshBasicMaterial({
-        map: zTex,
-        transparent: true,
-        depthWrite: false,
-        side: THREE.DoubleSide,
-      })
-    );
-    const zMesh = new THREE.Mesh(zGeo, zMat);
-    zMesh.position.set(zi * 0.16, zi * 0.22, 0);
-    zMesh.scale.setScalar(1.0 - zi * 0.18);
-    sleepZGroup.add(zMesh);
-    sleepZMeshes.push(zMesh);
-  }
-
   return {
     root,
     bodyGroup,
@@ -1172,11 +1094,6 @@ function createTeacherRig(
     leftLid,
     rightLid,
     glassesMat,
-    alertGroup,
-    alertWarningMesh,
-    alertDangerMesh,
-    sleepZGroup,
-    sleepZMeshes,
     faceTargetWorld: new THREE.Vector3(0.35, 1.81, -4.35),
   };
 }

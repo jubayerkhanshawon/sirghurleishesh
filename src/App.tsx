@@ -15,6 +15,7 @@ import {
   Copy,
   Sparkles,
   VolumeOff,
+  Trophy,
 } from 'lucide-react';
 import {
   ClassroomCanvas,
@@ -71,13 +72,6 @@ import {
 } from './game/studentNames';
 import type { IntroLanguage } from './game/introAndEscape';
 import {
-  createChallengeRandom,
-  getTodayChallengeId,
-  loadDailyChallengeStats,
-  parseChallengeId,
-  recordDailyChallengeClear,
-} from './game/dailyChallenge';
-import {
   detectInitialGraphicsQuality,
   GRAPHICS_QUALITY_STORAGE_KEY,
   GraphicsQuality,
@@ -87,6 +81,20 @@ import {
 
 const COFFEE_INFO_TEXT = '01643296147';
 const SUPPORT_NOTE_TEXT = 'Enjoying the exam hall chaos? Optional coffee support via bKash — sharing or feedback is also always welcome. ☕';
+
+interface LeaderboardEntry {
+  id: string;
+  display_name: string;
+  score: number;
+  subjects: number;
+  created_at: string;
+}
+
+interface LeaderboardResponse {
+  entries?: LeaderboardEntry[];
+  entry?: LeaderboardEntry;
+  error?: string;
+}
 
 const hasAutostartParam = () => {
   if (typeof window === 'undefined') return false;
@@ -98,11 +106,6 @@ const getAutostartNameParam = () => {
   return sanitizeStudentName(
     new URLSearchParams(window.location.search).get('name') ?? ''
   );
-};
-
-const getChallengeFromUrl = () => {
-  if (typeof window === 'undefined') return null;
-  return parseChallengeId(new URLSearchParams(window.location.search).get('daily'));
 };
 
 const getInitialGraphicsQuality = (): GraphicsQuality => {
@@ -128,11 +131,6 @@ const getInitialGraphicsQuality = (): GraphicsQuality => {
 
 export default function App() {
   const initialStatus: GameStatus = hasAutostartParam() ? 'playing' : 'title';
-  const [dailyChallengeId, setDailyChallengeId] = useState<string | null>(getChallengeFromUrl);
-  const [dailyChallengeStats, setDailyChallengeStats] = useState(loadDailyChallengeStats);
-  const activeChallengeIdRef = useRef<string | null>(dailyChallengeId);
-  const pendingChallengeIdRef = useRef<string | null>(null);
-  const randomRef = useRef<() => number>(Math.random);
   const [savedStats, setSavedStats] = useState<PersistentStats>(() =>
     loadPersistentStats()
   );
@@ -217,7 +215,17 @@ export default function App() {
   const [showBrainWarning, setShowBrainWarning] = useState(false);
   const [coffeeCardOpen, setCoffeeCardOpen] = useState(false);
   const [coffeeCopied, setCoffeeCopied] = useState(false);
-  const [shareCopied, setShareCopied] = useState(false);
+  const [leaderboardOpen, setLeaderboardOpen] = useState(false);
+  const [leaderboardEntries, setLeaderboardEntries] = useState<LeaderboardEntry[]>([]);
+  const [leaderboardError, setLeaderboardError] = useState('');
+  const [leaderboardMessage, setLeaderboardMessage] = useState('');
+  const [leaderboardLoading, setLeaderboardLoading] = useState(false);
+  const [leaderboardSubmitting, setLeaderboardSubmitting] = useState(false);
+  const [leaderboardRefresh, setLeaderboardRefresh] = useState(0);
+  const [leaderboardPendingScore, setLeaderboardPendingScore] = useState<number | null>(null);
+  const [leaderboardName, setLeaderboardName] = useState(
+    () => `PLAYER-${Math.floor(1000 + Math.random() * 9000)}`
+  );
   const [isOnline, setIsOnline] = useState(() =>
     typeof navigator === 'undefined' || navigator.onLine
   );
@@ -273,6 +281,32 @@ export default function App() {
     };
   }, []);
 
+  useEffect(() => {
+    if (!leaderboardOpen) return;
+    let isCurrent = true;
+    setLeaderboardLoading(true);
+    setLeaderboardError('');
+    fetch('/api/leaderboard')
+      .then(async (response) => {
+        const data = (await response.json()) as LeaderboardResponse;
+        if (!response.ok) throw new Error(data.error || 'Leaderboard is unavailable right now.');
+        if (isCurrent) setLeaderboardEntries(Array.isArray(data.entries) ? data.entries : []);
+      })
+      .catch((error: unknown) => {
+        if (isCurrent) {
+          setLeaderboardError(
+            error instanceof Error ? error.message : 'Leaderboard is unavailable right now.'
+          );
+        }
+      })
+      .finally(() => {
+        if (isCurrent) setLeaderboardLoading(false);
+      });
+    return () => {
+      isCurrent = false;
+    };
+  }, [leaderboardOpen, leaderboardRefresh]);
+
   // Sync body dataset state and trigger ClassroomAudio sound effects on status transitions
   useEffect(() => {
     if (uiStatus === 'caught' || uiStatus === 'timeout' || uiStatus === 'won') {
@@ -306,11 +340,7 @@ export default function App() {
     savePersistentStats(updated);
   }, []);
 
-  const startStageRun = useCallback((
-    stageIdx: number,
-    skipIntro = false,
-    challengeId: string | null = null
-  ) => {
+  const startStageRun = useCallback((stageIdx: number, skipIntro = false) => {
     const cleanName = sanitizeStudentName(playerNameRef.current) || 'STUDENT';
     if (!sanitizeStudentName(playerNameRef.current)) {
       playerNameRef.current = cleanName;
@@ -332,10 +362,6 @@ export default function App() {
     setNewlyUnlocked([]);
     setRunHistory([]);
     setMarksheetCopied(false);
-    setShareCopied(false);
-    activeChallengeIdRef.current = challengeId;
-    setDailyChallengeId(challengeId);
-    randomRef.current = challengeId ? createChallengeRandom(challengeId) : Math.random;
 
     const stats = savedStatsRef.current;
     const safeStage = Math.max(0, Math.min(stats.highestStageUnlocked, stageIdx));
@@ -346,7 +372,7 @@ export default function App() {
       simRef.current.fails,
       simRef.current.bestProgress,
       startStatus,
-      randomRef.current,
+      Math.random,
       stats.rageQuits,
       safeStage,
       stats.highestStageUnlocked,
@@ -365,7 +391,7 @@ export default function App() {
     }
   }, []);
 
-  const requestStartStageRun = useCallback((stageIdx: number, challengeId: string | null = null) => {
+  const requestStartStageRun = useCallback((stageIdx: number) => {
     const cleanName = sanitizeStudentName(playerNameRef.current) || 'STUDENT';
     if (!sanitizeStudentName(playerNameRef.current)) {
       playerNameRef.current = cleanName;
@@ -377,9 +403,8 @@ export default function App() {
       return;
     }
     pendingStartStageRef.current = stageIdx;
-    pendingChallengeIdRef.current = challengeId;
     if (hasSeenBrainWarningRef.current) {
-      startStageRun(stageIdx, true, challengeId);
+      startStageRun(stageIdx, true);
       return;
     }
     setShowBrainWarning(true);
@@ -388,7 +413,7 @@ export default function App() {
   const confirmBrainWarning = useCallback(() => {
     setShowBrainWarning(false);
     hasSeenBrainWarningRef.current = true;
-    startStageRun(pendingStartStageRef.current, false, pendingChallengeIdRef.current);
+    startStageRun(pendingStartStageRef.current, false);
   }, [startStageRun]);
 
   const cancelBrainWarning = useCallback(() => {
@@ -396,15 +421,11 @@ export default function App() {
   }, []);
 
   const startFromTitle = useCallback(() => {
-    requestStartStageRun(0, dailyChallengeId);
-  }, [dailyChallengeId, requestStartStageRun]);
-
-  const startDailyChallenge = useCallback(() => {
-    requestStartStageRun(0, getTodayChallengeId());
+    requestStartStageRun(0);
   }, [requestStartStageRun]);
 
   const startOrRestartGame = useCallback(() => {
-    startStageRun(selectedStageIndex, true, activeChallengeIdRef.current);
+    startStageRun(selectedStageIndex, true);
   }, [selectedStageIndex, startStageRun]);
 
   const skipIntro = useCallback(() => {
@@ -422,7 +443,7 @@ export default function App() {
     audioRef.current.unlock();
     holdingWriteRef.current = false;
     setNewlyUnlocked([]);
-    const nextSim = createNextPaperSimState(simRef.current, randomRef.current);
+    const nextSim = createNextPaperSimState(simRef.current);
     simRef.current = nextSim;
     setSelectedStageIndex(nextSim.stageIndex);
     setActivePaperNumber(nextSim.paperNumber);
@@ -504,12 +525,6 @@ export default function App() {
     setActivePaperNumber(nextSnap.paperNumber);
 
     setUiStatus(nextSnap.status);
-
-    if (nextSnap.status === 'won' && nextSnap.isHigherMath && activeChallengeIdRef.current) {
-      setDailyChallengeStats(
-        recordDailyChallengeClear(activeChallengeIdRef.current, nextSnap.runScore)
-      );
-    }
 
     if (
       nextSnap.status !== 'won' &&
@@ -656,10 +671,6 @@ export default function App() {
     setFails(0);
     setBestProgress(0);
     setActiveStreak(0);
-    activeChallengeIdRef.current = null;
-    pendingChallengeIdRef.current = null;
-    randomRef.current = Math.random;
-    setDailyChallengeId(null);
     setConfirmResetStats(false);
     simRef.current = createInitialSimState(
       0,
@@ -674,6 +685,38 @@ export default function App() {
       0
     );
   }, []);
+
+  const openLeaderboard = (score: number | null = null) => {
+    setLeaderboardPendingScore(score);
+    setLeaderboardMessage('');
+    setLeaderboardError('');
+    setLeaderboardOpen(true);
+  };
+
+  const handleLeaderboardSubmit = async () => {
+    const displayName = sanitizeStudentName(leaderboardName);
+    if (!displayName || leaderboardPendingScore === null) return;
+    setLeaderboardSubmitting(true);
+    setLeaderboardMessage('');
+    setLeaderboardError('');
+    try {
+      const response = await fetch('/api/leaderboard', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ displayName, score: leaderboardPendingScore, subjects: TOTAL_SUBJECTS }),
+      });
+      const data = (await response.json()) as LeaderboardResponse;
+      if (!response.ok) throw new Error(data.error || 'Score could not be submitted.');
+      setLeaderboardMessage('Score saved! This nickname keeps its best score.');
+      setLeaderboardRefresh((value) => value + 1);
+    } catch (error) {
+      setLeaderboardError(
+        error instanceof Error ? error.message : 'Score could not be submitted. Try again.'
+      );
+    } finally {
+      setLeaderboardSubmitting(false);
+    }
+  };
 
   // Global Keyboard & Pointer Hygiene
   useEffect(() => {
@@ -727,7 +770,7 @@ export default function App() {
         ) {
           e.preventDefault();
           if (status === 'caught' || status === 'timeout') {
-            requestStartStageRun(0, activeChallengeIdRef.current);
+            requestStartStageRun(0);
           } else {
             startOrRestartGame();
           }
@@ -778,14 +821,14 @@ export default function App() {
         e.code === 'Enter'
       ) {
         e.preventDefault();
-        requestStartStageRun(0, activeChallengeIdRef.current);
+        requestStartStageRun(0);
         return;
       }
 
       if (status === 'won' && e.code === 'Enter') {
         e.preventDefault();
         if (simRef.current.isHigherMath) {
-          requestStartStageRun(0, activeChallengeIdRef.current);
+          requestStartStageRun(0);
         } else {
           advanceToNextPaper();
         }
@@ -922,63 +965,6 @@ export default function App() {
     }
   };
 
-  const handleShareChallenge = async () => {
-    const challengeId = activeChallengeIdRef.current ?? getTodayChallengeId();
-    const challengeUrl = new URL(window.location.href);
-    challengeUrl.searchParams.delete('autostart');
-    challengeUrl.searchParams.delete('name');
-    challengeUrl.searchParams.set('daily', challengeId);
-    const resultLine = uiStatus === 'won'
-      ? snapshot.isHigherMath
-        ? `Escaped all ${TOTAL_SUBJECTS} subjects!`
-        : `${snapshot.subjectName} cleared · streak ${snapshot.streak}`
-      : `${snapshot.stageName} · best ${Math.floor(snapshot.progress)}%`;
-    const shareText = `Sir Ghurlei Shesh! ${resultLine} · ${uiStatus === 'won' ? snapshot.runScore : snapshot.score} pts. Can you beat this challenge?`;
-
-    if (navigator.share) {
-      try {
-        await navigator.share({
-          title: 'Sir Ghurlei Shesh! — Daily Challenge',
-          text: shareText,
-          url: challengeUrl.toString(),
-        });
-        return;
-      } catch (error) {
-        if (error instanceof DOMException && error.name === 'AbortError') return;
-      }
-    }
-
-    const copyText = `${shareText}\n${challengeUrl.toString()}`;
-    let copied = false;
-    try {
-      if (navigator.clipboard && window.isSecureContext) {
-        await navigator.clipboard.writeText(copyText);
-        copied = true;
-      }
-    } catch {
-      // Use the selection-based fallback below for older browsers/permissions.
-    }
-    if (!copied) {
-      const tempField = document.createElement('textarea');
-      tempField.value = copyText;
-      Object.assign(tempField.style, { position: 'fixed', left: '-9999px', top: '0' });
-      document.body.appendChild(tempField);
-      try {
-        tempField.focus();
-        tempField.select();
-        copied = document.execCommand('copy');
-      } catch {
-        copied = false;
-      } finally {
-        tempField.remove();
-      }
-    }
-    if (copied) {
-      setShareCopied(true);
-      window.setTimeout(() => setShareCopied(false), 1800);
-    }
-  };
-
   return (
     <div
       className="relative h-full w-full overflow-hidden select-none bg-[#0b0d12] text-[#f5efe6]"
@@ -995,7 +981,6 @@ export default function App() {
       {/* Isolated 3D WebGL Canvas */}
       <ClassroomCanvas
         simRef={simRef}
-        randomRef={randomRef}
         holdingWriteRef={holdingWriteRef}
         hudRefs={hudRefs}
         audioRef={audioRef}
@@ -1208,7 +1193,7 @@ export default function App() {
           <div className="game-topbar flex flex-col sm:flex-row items-stretch sm:items-start justify-between gap-2 sm:gap-4">
             {/* Mobile Row 1: Stats + Utility Buttons side-by-side */}
             <div className="game-toprow flex items-center justify-between gap-2 sm:contents">
-              {/* Top-Left: Subject, Streak, Score, Fails */}
+              {/* Keep only the current paper and score on phones. */}
               <div className="game-stats flex items-center gap-2 sm:gap-3 rounded-lg border border-amber-500/25 bg-[#12151d]/90 px-2.5 py-1.5 sm:px-3.5 sm:py-2 shadow-lg">
                 <div>
                   <div className="text-[9px] sm:text-[10px] font-semibold tracking-wider text-amber-400/75">
@@ -1222,7 +1207,7 @@ export default function App() {
                   </div>
                 </div>
                 <div className="h-5 sm:h-7 w-px bg-amber-500/20" />
-                <div>
+                <div className="hidden sm:block">
                   <div className="text-[9px] sm:text-[10px] font-semibold tracking-wider text-amber-400/75">
                     Streak
                   </div>
@@ -1233,7 +1218,7 @@ export default function App() {
                     {activeStreak}
                   </div>
                 </div>
-                <div className="h-5 sm:h-7 w-px bg-amber-500/20" />
+                <div className="hidden sm:block h-5 sm:h-7 w-px bg-amber-500/20" />
                 <div>
                   <div className="text-[9px] sm:text-[10px] font-semibold tracking-wider text-amber-400/75">
                     Score
@@ -1249,8 +1234,8 @@ export default function App() {
                     </span>
                   </div>
                 </div>
-                <div className="h-5 sm:h-7 w-px bg-amber-500/20" />
-                <div>
+                <div className="hidden sm:block h-5 sm:h-7 w-px bg-amber-500/20" />
+                <div className="hidden sm:block">
                   <div className="text-[9px] sm:text-[10px] font-semibold tracking-wider text-amber-400/75">
                     Fails
                   </div>
@@ -1264,7 +1249,7 @@ export default function App() {
               </div>
 
               {/* Top-Right: Utility Icon Controls */}
-              <div className="game-utility pointer-events-auto flex max-w-[132px] flex-wrap items-center justify-end gap-1 sm:order-3 sm:max-w-none sm:flex-nowrap sm:gap-2">
+              <div className="game-utility pointer-events-auto flex max-w-[132px] flex-nowrap items-center justify-end gap-1 sm:order-3 sm:max-w-none sm:gap-2">
                 <button
                   type="button"
                   data-utility-btn="true"
@@ -1292,7 +1277,7 @@ export default function App() {
                     e.currentTarget.blur();
                     cycleGraphicsMode();
                   }}
-                  className="gfx-quality-button flex h-10 min-w-10 items-center justify-center rounded-lg border border-sky-400/30 bg-[#12151d]/90 px-1.5 text-[9px] font-black tracking-wide text-sky-200 hover:border-sky-300 hover:text-sky-100 transition-colors cursor-pointer"
+                  className="gfx-quality-button hidden h-10 min-w-10 items-center justify-center rounded-lg border border-sky-400/30 bg-[#12151d]/90 px-1.5 text-[9px] font-black tracking-wide text-sky-200 hover:border-sky-300 hover:text-sky-100 transition-colors cursor-pointer sm:flex"
                 >
                   GFX {graphicsQuality === 'medium' ? 'MED' : graphicsQuality.toUpperCase()}
                 </button>
@@ -1340,7 +1325,7 @@ export default function App() {
                     e.currentTarget.blur();
                     openTutorialFromHud();
                   }}
-                  className="flex h-10 w-10 items-center justify-center rounded-lg border border-amber-500/25 bg-[#12151d]/90 text-amber-200 hover:border-amber-400/60 hover:text-amber-400 transition-colors cursor-pointer"
+                  className="hidden h-10 w-10 items-center justify-center rounded-lg border border-amber-500/25 bg-[#12151d]/90 text-amber-200 hover:border-amber-400/60 hover:text-amber-400 transition-colors cursor-pointer sm:flex"
                 >
                   <HelpCircle className="w-4 h-4" />
                 </button>
@@ -1354,7 +1339,7 @@ export default function App() {
                     e.currentTarget.blur();
                     returnToTitle();
                   }}
-                  className="flex h-10 w-10 items-center justify-center rounded-lg border border-orange-500/30 bg-[#12151d]/90 text-orange-300 hover:border-orange-400 hover:text-orange-200 transition-colors cursor-pointer"
+                  className="hidden h-10 w-10 items-center justify-center rounded-lg border border-orange-500/30 bg-[#12151d]/90 text-orange-300 hover:border-orange-400 hover:text-orange-200 transition-colors cursor-pointer sm:flex"
                 >
                   <LogOut className="w-4 h-4" />
                 </button>
@@ -1434,7 +1419,7 @@ export default function App() {
                   >
                     <div className="flex items-center justify-between gap-2 mb-1">
                       <span className="text-[11px] font-bold tracking-wider text-sky-300/85 group-data-[danger=true]:text-red-400">
-                        Noise / Suspicion
+                        <span className="sm:hidden">Noise</span><span className="hidden sm:inline">Noise / Suspicion</span>
                       </span>
                       <span
                         ref={(el) => {
@@ -1632,17 +1617,17 @@ export default function App() {
             data-testid="hud-distraction"
             data-visible="false"
             style={{ display: 'none' }}
-            className="pointer-events-none fixed left-3 bottom-24 sm:bottom-auto sm:left-5 sm:top-1/2 sm:-translate-y-1/2 max-w-[210px] sm:max-w-[230px]"
+            className="pointer-events-none fixed left-2 bottom-24 max-w-[145px] sm:bottom-auto sm:left-5 sm:top-1/2 sm:-translate-y-1/2 sm:max-w-[230px]"
           >
-            <div className="rounded-lg border border-sky-400/35 bg-[#0f1623]/92 px-3 py-2 sm:px-3.5 sm:py-2.5 shadow-lg">
-              <div className="text-[9px] sm:text-[10px] font-bold tracking-wider uppercase text-sky-300/80 mb-0.5">
+            <div className="rounded-lg border border-sky-400/30 bg-[#0f1623]/85 px-2 py-1.5 sm:px-3.5 sm:py-2.5 shadow-lg">
+              <div className="hidden text-[9px] sm:block sm:text-[10px] font-bold tracking-wider uppercase text-sky-300/80 mb-0.5">
                 Classroom Distraction
               </div>
               <span
                 ref={(el) => {
                   hudRefs.current.distractionText = el;
                 }}
-                className="text-[11px] sm:text-xs font-medium text-sky-100 leading-snug block"
+                className="text-[10px] sm:text-xs font-medium text-sky-100 leading-snug block"
               />
             </div>
           </div>
@@ -1718,7 +1703,7 @@ export default function App() {
           <div className="flex items-center justify-between gap-4">
             {/* Persistent Career Summary (clean unboxed typographic row) */}
             <div
-              className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-amber-100/80 tabular-nums"
+              className="hidden flex-wrap items-center gap-x-3 gap-y-1 text-xs text-amber-100/80 tabular-nums sm:flex"
               data-testid="title-career-stats"
             >
               <span>
@@ -1763,13 +1748,12 @@ export default function App() {
                   {savedStats.totalPoints}
                 </strong>
               </span>
-              <span aria-hidden="true" className="text-amber-500/40">
-                ·
-              </span>
-              <span data-testid="stat-daily-challenge">
-                Daily: <strong className="text-emerald-300 font-bold">{dailyChallengeStats.streak} day streak</strong>
-                <span className="text-amber-100/55"> · Best {dailyChallengeStats.bestScore}</span>
-              </span>
+            </div>
+
+            <div className="min-w-0 text-[11px] font-semibold tabular-nums text-amber-100/75 sm:hidden">
+              Best streak <strong className="text-amber-300">{savedStats.bestStreak}</strong>
+              <span className="mx-1.5 text-amber-500/40">·</span>
+              <strong className="text-amber-300">{savedStats.totalPoints.toLocaleString()} pts</strong>
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
@@ -1955,28 +1939,15 @@ export default function App() {
               )}
             </div>
 
-            <div className="flex flex-wrap items-stretch gap-2.5 sm:gap-3">
+            <div className="grid w-full grid-cols-2 gap-2.5 sm:flex sm:w-auto sm:flex-wrap sm:items-stretch sm:gap-3">
               <button
                 type="button"
                 data-start="true"
                 aria-disabled="false"
                 onClick={startFromTitle}
-                className="w-full min-w-0 justify-center rounded-lg bg-amber-500 px-4 py-3.5 text-center text-base font-extrabold uppercase tracking-wide text-[#0b0d12] shadow-[0_6px_24px_rgba(245,158,11,0.35)] transition-colors hover:bg-amber-400 active:translate-y-px cursor-pointer sm:w-auto sm:shrink-0 sm:px-7"
+                className="col-span-2 w-full min-w-0 justify-center rounded-lg bg-amber-500 px-4 py-3.5 text-center text-base font-extrabold uppercase tracking-wide text-[#0b0d12] shadow-[0_6px_24px_rgba(245,158,11,0.35)] transition-colors hover:bg-amber-400 active:translate-y-px cursor-pointer sm:col-span-1 sm:w-auto sm:shrink-0 sm:px-7"
               >
-                {dailyChallengeId
-                  ? `Play Shared Challenge · ${dailyChallengeId}`
-                  : 'Enter Exam Hall'}
-              </button>
-
-              <button
-                type="button"
-                data-start="true"
-                data-testid="daily-challenge-btn"
-                onClick={startDailyChallenge}
-                className="inline-flex w-full min-w-0 items-center justify-center gap-2 rounded-lg border border-sky-400/35 bg-[#101a24]/95 px-4 py-3.5 text-center text-sm font-extrabold text-sky-100 transition-colors hover:border-sky-300 hover:bg-sky-900/45 cursor-pointer sm:w-auto sm:shrink-0"
-              >
-                <span aria-hidden="true">📅</span>
-                Today&apos;s Challenge · {getTodayChallengeId()}
+                Enter Exam Hall
               </button>
 
               <button
@@ -1987,6 +1958,15 @@ export default function App() {
               >
                 <SlidersHorizontal className="w-4 h-4 text-amber-400" />
                 Desk Store ({availablePoints.toLocaleString()} PTS)
+              </button>
+
+              <button
+                type="button"
+                data-testid="open-leaderboard-btn"
+                onClick={() => openLeaderboard()}
+                className="inline-flex w-full min-w-0 items-center justify-center gap-2 rounded-lg border border-sky-400/35 bg-[#101a24]/95 px-4 py-3.5 text-center text-sm font-extrabold text-sky-100 transition-colors hover:border-sky-300 hover:bg-sky-900/45 cursor-pointer sm:w-auto sm:shrink-0"
+              >
+                <Trophy className="h-4 w-4 text-amber-300" /> Leaderboard
               </button>
 
               <button
@@ -2258,7 +2238,7 @@ export default function App() {
                   2. Sir-er Signal &amp; Fake-Outs
                 </div>
                 <p className="text-xs text-amber-100/80 leading-relaxed">
-                  <strong>Zzz Sleep</strong> = ১.২৫x ফাস্ট কপি! <strong>Yellow (!)</strong> দেখলে সাথে সাথে হাত ছাড়ো। Sir মাঝে মাঝে <strong>Fake-out</strong> করে ঘুরবে!
+                  Sir ঘুমালে কপি দ্রুত হয়। Sir চোখ খুলে তোমার দিকে তাকালে বা fake-out করলে সাথে সাথে হাত ছেড়ে দাও!
                 </p>
               </div>
 
@@ -2561,21 +2541,22 @@ export default function App() {
               )}
 
             <div className="result-actions grid min-w-0 grid-cols-2 items-stretch gap-2.5 sm:flex sm:flex-wrap sm:items-center sm:gap-3">
-              <button
-                type="button"
-                data-testid="share-challenge-btn"
-                onClick={handleShareChallenge}
-                className="col-span-2 inline-flex min-h-12 min-w-0 items-center justify-center gap-2 rounded-lg border border-sky-400/35 bg-sky-500/10 px-3 py-3 text-sm font-extrabold text-sky-100 transition-colors hover:border-sky-300 hover:bg-sky-500/20 cursor-pointer sm:basis-full"
-              >
-                <Copy className="h-4 w-4" />
-                {shareCopied ? 'Challenge link copied!' : 'Share Run · Challenge a Friend'}
-              </button>
+              {uiStatus === 'won' && snapshot.isHigherMath && (
+                <button
+                  type="button"
+                  data-testid="submit-leaderboard-score-btn"
+                  onClick={() => openLeaderboard(snapshot.runScore)}
+                  className="col-span-2 inline-flex min-h-12 min-w-0 items-center justify-center gap-2 rounded-lg border border-sky-400/35 bg-sky-500/10 px-3 py-3 text-sm font-extrabold text-sky-100 transition-colors hover:border-sky-300 hover:bg-sky-500/20 cursor-pointer sm:basis-full"
+                >
+                  <Trophy className="h-4 w-4 text-amber-300" /> Submit score to leaderboard
+                </button>
+              )}
               {uiStatus === 'won' && snapshot.isHigherMath ? (
                 <button
                   type="button"
                   data-start="true"
                   data-testid="play-again-btn"
-                  onClick={() => requestStartStageRun(0, activeChallengeIdRef.current)}
+                  onClick={() => requestStartStageRun(0)}
                   className="col-span-2 min-h-12 min-w-0 py-3.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-[#09120e] font-extrabold text-sm uppercase tracking-wider whitespace-normal break-words cursor-pointer transition-colors sm:basis-full"
                 >
                   Play Again
@@ -2593,7 +2574,7 @@ export default function App() {
                 <button
                   type="button"
                   data-start="true"
-                  onClick={() => requestStartStageRun(0, activeChallengeIdRef.current)}
+                  onClick={() => requestStartStageRun(0)}
                   className="col-span-2 min-h-12 min-w-0 py-3.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-[#0b0d12] font-extrabold text-sm uppercase tracking-wider whitespace-normal break-words cursor-pointer transition-colors sm:basis-full"
                 >
                   New Run from Bangla (1/6)
@@ -2617,6 +2598,97 @@ export default function App() {
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {leaderboardOpen && (
+        <div className="fixed inset-0 z-[90] flex items-center justify-center bg-[#07090e]/85 p-3 sm:p-5">
+          <section
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="leaderboard-title"
+            data-testid="leaderboard-modal"
+            className="max-h-[90dvh] w-full max-w-md overflow-hidden rounded-2xl border border-sky-400/30 bg-[#10151d] shadow-2xl"
+          >
+            <div className="flex items-start justify-between gap-3 border-b border-white/10 px-4 py-3.5 sm:px-5">
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-sky-300/75">Six-subject clear scores</p>
+                <h2 id="leaderboard-title" className="mt-0.5 text-xl font-black text-amber-50">Global Leaderboard</h2>
+              </div>
+              <button
+                type="button"
+                aria-label="Close leaderboard"
+                onClick={() => setLeaderboardOpen(false)}
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-white/10 text-amber-100/70 hover:bg-white/5"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+
+            <div className="max-h-[calc(90dvh-4.5rem)] space-y-3 overflow-y-auto p-4 sm:p-5">
+              {leaderboardPendingScore !== null && (
+                <div className="rounded-xl border border-sky-400/25 bg-sky-400/5 p-3">
+                  <p className="text-xs font-bold text-sky-100">
+                    Cleared all {TOTAL_SUBJECTS} subjects · {leaderboardPendingScore.toLocaleString()} pts
+                  </p>
+                  <label htmlFor="leaderboard-nickname" className="mt-3 block text-[10px] font-bold uppercase tracking-wider text-amber-100/70">
+                    Public nickname
+                  </label>
+                  <input
+                    id="leaderboard-nickname"
+                    data-testid="leaderboard-nickname"
+                    type="text"
+                    maxLength={MAX_STUDENT_NAME_LENGTH}
+                    value={leaderboardName}
+                    onChange={(event) => setLeaderboardName(event.target.value.slice(0, MAX_STUDENT_NAME_LENGTH))}
+                    className="mt-1.5 min-h-11 w-full rounded-lg border border-white/15 bg-[#090c12] px-3 text-sm font-bold text-amber-50 outline-none focus:border-sky-300"
+                    placeholder="Choose a nickname"
+                  />
+                  <p className="mt-1.5 text-[10px] leading-relaxed text-amber-100/55">
+                    Nickname and score are public. Use a game nickname, not your real name or contact details.
+                  </p>
+                  <button
+                    type="button"
+                    data-testid="confirm-leaderboard-submit-btn"
+                    disabled={leaderboardSubmitting || !sanitizeStudentName(leaderboardName)}
+                    onClick={handleLeaderboardSubmit}
+                    className="mt-3 min-h-11 w-full rounded-lg bg-sky-400 px-3 py-2 text-sm font-extrabold text-[#081019] transition-colors hover:bg-sky-300 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {leaderboardSubmitting ? 'Saving score…' : 'Save my score'}
+                  </button>
+                </div>
+              )}
+
+              {leaderboardMessage && <p role="status" className="rounded-lg bg-emerald-500/10 px-3 py-2 text-xs font-bold text-emerald-300">{leaderboardMessage}</p>}
+              {leaderboardError && (
+                <p role="status" className="rounded-lg border border-amber-400/20 bg-amber-400/5 px-3 py-2 text-xs leading-relaxed text-amber-100/80">
+                  {leaderboardError}
+                </p>
+              )}
+
+              <div className="overflow-hidden rounded-xl border border-white/10">
+                <div className="grid grid-cols-[2.5rem_minmax(0,1fr)_auto] gap-2 bg-white/5 px-3 py-2 text-[9px] font-bold uppercase tracking-wider text-amber-100/55">
+                  <span>#</span><span>Nickname</span><span>Score</span>
+                </div>
+                {leaderboardLoading ? (
+                  <p className="px-3 py-6 text-center text-xs text-amber-100/60">Loading scores…</p>
+                ) : leaderboardEntries.length ? (
+                  leaderboardEntries.slice(0, 10).map((entry, index) => (
+                    <div key={entry.id} className="grid grid-cols-[2.5rem_minmax(0,1fr)_auto] items-center gap-2 border-t border-white/5 px-3 py-2.5 text-sm">
+                      <span className="font-bold tabular-nums text-amber-400">{index + 1}</span>
+                      <span className="truncate font-semibold text-amber-50">{entry.display_name}</span>
+                      <span className="font-black tabular-nums text-emerald-300">{Number(entry.score).toLocaleString()}</span>
+                    </div>
+                  ))
+                ) : !leaderboardError ? (
+                  <p className="px-3 py-6 text-center text-xs text-amber-100/55">No scores yet. Be the first to escape!</p>
+                ) : null}
+              </div>
+              <p className="text-center text-[10px] leading-relaxed text-amber-100/45">
+                Best score per nickname · Six-subject finishes only · No account required
+              </p>
+            </div>
+          </section>
         </div>
       )}
 

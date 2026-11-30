@@ -108,7 +108,6 @@ export interface SnapshotStats {
 
 interface ClassroomCanvasProps {
   simRef: React.MutableRefObject<GameSimState>;
-  randomRef: React.MutableRefObject<() => number>;
   holdingWriteRef: React.MutableRefObject<boolean>;
   hudRefs: React.MutableRefObject<HudLiveRefs>;
   audioRef: React.MutableRefObject<ClassroomAudio>;
@@ -141,7 +140,6 @@ const _aftBg = new THREE.Color(LATE_AFTERNOON_COLORS.bgFog);
 
 export function ClassroomCanvas({
   simRef,
-  randomRef,
   holdingWriteRef,
   hudRefs,
   audioRef,
@@ -419,8 +417,7 @@ export function ClassroomCanvas({
       const events = stepGameSim(
         sim,
         simDt,
-        holdingWriteRef.current,
-        randomRef.current
+        holdingWriteRef.current
       );
 
       // Process discrete events for audio + confetti + React state transition
@@ -771,21 +768,16 @@ export function ClassroomCanvas({
       teacher.faceTargetWorld.set(0.35, 1.81, sim.sirZ);
 
       const t = animTime;
-      const sirIsSleeping = sim.sirPhase === 'SLEEPING';
-      teacher.bodyGroup.scale.y = 1 + Math.sin(t * (sirIsSleeping ? 1.7 : 2.35)) * (sirIsSleeping ? 0.007 : 0.003);
       if (sim.status === 'title') {
         // Gentle writing idle animation on Title screen
         teacher.bodyGroup.rotation.y = 0;
         teacher.bodyGroup.rotation.x = 0;
-        teacher.rightArmPivot.rotation.x = -0.35 + Math.sin(t * 7.5) * 0.22;
-        teacher.rightArmPivot.rotation.z = -0.15 + Math.cos(t * 11) * 0.12;
-        teacher.headGroup.rotation.x = 0.05 + Math.sin(t * 3) * 0.04;
+        teacher.rightArmPivot.rotation.x = -0.35;
+        teacher.rightArmPivot.rotation.z = -0.15;
+        teacher.headGroup.rotation.x = 0.05;
         teacher.headGroup.rotation.z = 0;
         teacher.leftLid.scale.y = 0.06;
         teacher.rightLid.scale.y = 0.06;
-        teacher.sleepZGroup.visible = false;
-        teacher.alertWarningMesh.visible = false;
-        teacher.alertDangerMesh.visible = false;
       } else {
         const isSirWriting =
           sim.sirPhase === 'WRITING' || sim.sirPhase === 'FAKEOUT_PAUSE';
@@ -809,16 +801,16 @@ export function ClassroomCanvas({
           teacher.headGroup.rotation.x = THREE.MathUtils.damp(
             teacher.headGroup.rotation.x,
             isDrowsyStart
-              ? 0.28 + Math.sin(sim.sleepTime * 2.8) * 0.08
-              : 0.56 + Math.sin(sim.sleepTime * 2.1) * 0.04,
+              ? 0.28
+              : 0.56,
             7,
             dt
           );
           teacher.headGroup.rotation.z = THREE.MathUtils.damp(
             teacher.headGroup.rotation.z,
             isDrowsyStart
-              ? Math.sin(sim.sleepTime * 1.9) * 0.1
-              : 0.15 + Math.cos(sim.sleepTime * 1.4) * 0.04,
+              ? 0
+              : 0.15,
             7,
             dt
           );
@@ -852,8 +844,6 @@ export function ClassroomCanvas({
             14,
             dt
           );
-          teacher.sleepZGroup.visible = true;
-          teacher.sleepZGroup.scale.setScalar(isDrowsyStart ? 0.65 : 1.0);
         } else if (isSirTwitching) {
           teacher.bodyGroup.rotation.x = THREE.MathUtils.damp(
             teacher.bodyGroup.rotation.x,
@@ -863,13 +853,13 @@ export function ClassroomCanvas({
           );
           teacher.headGroup.rotation.x = THREE.MathUtils.damp(
             teacher.headGroup.rotation.x,
-            0.22 + Math.sin(t * 24) * 0.06,
+            0.22,
             16,
             dt
           );
           teacher.headGroup.rotation.z = THREE.MathUtils.damp(
             teacher.headGroup.rotation.z,
-            Math.sin(t * 20) * 0.14,
+            0.08,
             16,
             dt
           );
@@ -885,8 +875,6 @@ export function ClassroomCanvas({
             16,
             dt
           );
-          teacher.sleepZGroup.visible = true;
-          teacher.sleepZGroup.scale.setScalar(0.72);
         } else if (isSirWriting) {
           teacher.bodyGroup.rotation.x = THREE.MathUtils.damp(
             teacher.bodyGroup.rotation.x,
@@ -923,7 +911,6 @@ export function ClassroomCanvas({
             20,
             dt
           );
-          teacher.sleepZGroup.visible = false;
         } else {
           // Awake & upright with startled jolt when waking up, turning, or staring!
           const wakeJolt =
@@ -967,7 +954,6 @@ export function ClassroomCanvas({
             26,
             dt
           );
-          teacher.sleepZGroup.visible = false;
 
           teacher.rightArmPivot.rotation.x = THREE.MathUtils.damp(
             teacher.rightArmPivot.rotation.x,
@@ -991,17 +977,6 @@ export function ClassroomCanvas({
             14,
             dt
           );
-        }
-
-        if (teacher.sleepZGroup.visible) {
-          for (let zi = 0; zi < teacher.sleepZMeshes.length; zi++) {
-            const zMesh = teacher.sleepZMeshes[zi];
-            const cyc = (sim.sleepTime * 0.72 + zi * 0.33) % 1;
-            zMesh.position.x = 0.08 + zi * 0.14 + Math.sin(cyc * Math.PI * 2) * 0.04;
-            zMesh.position.y = cyc * 0.56;
-            const mat = zMesh.material as THREE.MeshBasicMaterial;
-            mat.opacity = Math.sin(cyc * Math.PI) * 0.95;
-          }
         }
 
         // Expressive angry brows & glinting glasses when watching or caught
@@ -1038,19 +1013,6 @@ export function ClassroomCanvas({
           ? 0.15
           : 0.35;
 
-        // Floating 3D indicator above Sir's head
-        teacher.alertGroup.position.y = 2.36 + Math.sin(t * 5) * 0.04;
-        teacher.alertGroup.rotation.y = t * 2.4;
-        if (sim.status === 'caught' || alert === 'danger') {
-          teacher.alertWarningMesh.visible = false;
-          teacher.alertDangerMesh.visible = true;
-        } else if (alert === 'warning') {
-          teacher.alertWarningMesh.visible = true;
-          teacher.alertDangerMesh.visible = false;
-        } else {
-          teacher.alertWarningMesh.visible = false;
-          teacher.alertDangerMesh.visible = false;
-        }
       }
 
       // Update Chalkboard Subject Text + Graphics on subject change
