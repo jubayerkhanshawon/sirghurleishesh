@@ -1245,6 +1245,17 @@ export default function App() {
         </div>
       )}
 
+      <a
+        href="https://supportkori.com/jubayerkhan"
+        target="_blank"
+        rel="noopener noreferrer"
+        data-utility-btn="true"
+        aria-label="Open SupportKori page for jubayerkhan in a new tab"
+        className="pointer-events-auto fixed bottom-[calc(env(safe-area-inset-bottom)+0.75rem)] right-3 z-[80] inline-flex min-h-9 items-center gap-1.5 rounded-full border border-[#FFDD00]/40 bg-[#11151d]/90 px-3 py-1.5 text-[11px] font-bold text-[#FFDD00] shadow-lg backdrop-blur-sm transition-colors hover:bg-[#FFDD00] hover:text-[#171717] sm:bottom-5 sm:right-5"
+      >
+        Support jubayerkhan <span aria-hidden="true">↗</span>
+      </a>
+
       {/* Crimson Screen Flash Overlay (mutated directly by 60fps loop) */}
       <div
         ref={(el) => {
