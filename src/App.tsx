@@ -1286,21 +1286,23 @@ export default function App() {
         </div>
       )}
 
-      <a
-        href="https://supportkori.com/jubayerkhan"
-        target="_blank"
-        rel="noopener noreferrer"
-        data-utility-btn="true"
-        aria-label="Open SupportKori page for jubayerkhan in a new tab"
-        className="pointer-events-auto fixed bottom-5 right-5 z-[999998] inline-flex items-center gap-2 rounded-full bg-[#FFDD00] px-4 py-2.5 font-sans text-sm font-bold text-black shadow-[0_4px_12px_rgba(0,0,0,0.15)] transition-transform duration-200 hover:scale-105"
-      >
-        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5">
-          <path d="M18 8h1a4 4 0 0 1 0 8h-1" />
-          <path d="M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8z" />
-          <path d="M6 1v3M10 1v3M14 1v3" />
-        </svg>
-        <span>Support jubayerkhan</span>
-      </a>
+      {uiStatus === 'title' && (
+        <a
+          href="https://supportkori.com/jubayerkhan"
+          target="_blank"
+          rel="noopener noreferrer"
+          data-utility-btn="true"
+          aria-label="Open SupportKori page for jubayerkhan in a new tab"
+          className="pointer-events-auto fixed bottom-5 right-5 z-[999998] flex items-center gap-2 rounded-full bg-[#FFDD00] px-4 py-2.5 font-sans text-sm font-bold text-black shadow-[0_4px_12px_rgba(0,0,0,0.15)] transition-transform duration-200 hover:scale-105 md:hidden"
+        >
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-5 w-5">
+            <path d="M18 8h1a4 4 0 0 1 0 8h-1" />
+            <path d="M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8z" />
+            <path d="M6 1v3M10 1v3M14 1v3" />
+          </svg>
+          <span>Support jubayerkhan</span>
+        </a>
+      )}
 
       {/* Crimson Screen Flash Overlay (mutated directly by 60fps loop) */}
       <div
