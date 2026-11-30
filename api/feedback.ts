@@ -22,7 +22,8 @@ export default async function handler(req: FeedbackRequest, res: FeedbackRespons
   const origin = typeof req.headers?.origin === 'string' ? req.headers.origin : '';
   const host = typeof req.headers?.host === 'string' ? req.headers.host : '';
   try {
-    if (!origin || new URL(origin).host !== host) {
+    const originUrl = new URL(origin);
+    if (originUrl.protocol !== 'https:' || originUrl.host !== host) {
       return res.status(403).json({ error: 'Feedback must be sent from the game page.' });
     }
   } catch {
@@ -32,6 +33,13 @@ export default async function handler(req: FeedbackRequest, res: FeedbackRespons
   const projectUrl = env?.SUPABASE_URL;
   const key = env?.SUPABASE_SERVICE_ROLE_KEY;
   if (!projectUrl || !key) return res.status(503).json({ error: 'Feedback service is not configured yet.' });
+  try {
+    if (new URL(projectUrl).protocol !== 'https:') {
+      return res.status(503).json({ error: 'Feedback service is not configured yet.' });
+    }
+  } catch {
+    return res.status(503).json({ error: 'Feedback service is not configured yet.' });
+  }
 
   const body = req.body as Record<string, unknown> | null;
   const category = body?.category;
@@ -53,6 +61,7 @@ export default async function handler(req: FeedbackRequest, res: FeedbackRespons
         Prefer: 'return=minimal',
       },
       body: JSON.stringify({ category, message }),
+      signal: AbortSignal.timeout(8_000),
     });
     if (!response.ok) return res.status(502).json({ error: 'Feedback could not be saved right now.' });
     return res.status(201).json({ ok: true });

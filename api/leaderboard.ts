@@ -62,7 +62,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       url.searchParams.set('select', 'id,display_name,score,subjects,created_at');
       url.searchParams.set('order', 'score.desc,created_at.asc');
       url.searchParams.set('limit', '50');
-      const upstream = await fetch(url, { headers });
+      const upstream = await fetch(url, { headers, signal: AbortSignal.timeout(8_000) });
       if (!upstream.ok) throw new Error('Leaderboard read failed.');
       const entries = (await upstream.json()) as unknown;
       return res.status(200).json({ entries });
@@ -89,6 +89,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       method: 'POST',
       headers,
       body: JSON.stringify({ p_display_name: displayName, p_score: score }),
+      signal: AbortSignal.timeout(8_000),
     });
     if (!upstream.ok) throw new Error('Leaderboard submission failed.');
     const result = (await upstream.json()) as unknown;

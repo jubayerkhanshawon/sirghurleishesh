@@ -60,6 +60,10 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
 
+  // API responses are dynamic (scores can change at any time). Let the
+  // browser reach the network instead of serving a stale cached leaderboard.
+  if (url.pathname.startsWith('/api/')) return;
+
   if (request.mode === 'navigate') {
     event.respondWith(
       fetch(request)

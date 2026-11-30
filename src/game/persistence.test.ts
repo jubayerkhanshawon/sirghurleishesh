@@ -36,6 +36,7 @@ test('persistence saves, loads, clamps invalid values, and resets cleanly', () =
     newStreak: 2,
     paperScore: 1250,
     stageUnlocked: 1,
+    closeCalls: 4,
   });
   stats = applyFailedRunStats(stats, {
     progress: 87.6,
@@ -46,6 +47,7 @@ test('persistence saves, loads, clamps invalid values, and resets cleanly', () =
   assert.equal(stats.playerName, 'Rafid');
   assert.equal(stats.bestStreak, 2);
   assert.equal(stats.totalPapersCompleted, 1);
+  assert.equal(stats.totalCloseCalls, 4);
   assert.equal(stats.totalCaught, 1);
   assert.equal(stats.highestFailedProgress, 87);
   assert.equal(stats.totalPoints, 1550);

@@ -20,6 +20,10 @@ class MockAudioParam {
     this.value = v;
     this.calls.push({ method: 'linearRampToValueAtTime', args: [v, t] });
   }
+  setTargetAtTime(v: number, t: number, timeConstant: number) {
+    this.value = v;
+    this.calls.push({ method: 'setTargetAtTime', args: [v, t, timeConstant] });
+  }
 }
 
 class MockNode {
