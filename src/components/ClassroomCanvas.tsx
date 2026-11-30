@@ -27,7 +27,6 @@ import {
   HIGHER_MATH_SLIP_MESSAGE,
   NOISE_DANGER_THRESHOLD,
   SIR_BASE_Z,
-  SirPhase,
   stepGameSim,
   TOTAL_SUBJECTS,
 } from '../game/sirAI';
@@ -315,7 +314,7 @@ export function ClassroomCanvas({
     );
 
     const renderer = new THREE.WebGLRenderer({
-      antialias: !isSoftwareGl,
+      antialias: !isSoftwareGl && initialQuality !== 'low',
       powerPreference: 'high-performance',
     });
     renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -366,7 +365,6 @@ export function ClassroomCanvas({
     let disposed = false;
     let lastTime = performance.now();
     let prevStatus: GameStatus = simRef.current.status;
-    let prevPhase: SirPhase = simRef.current.sirPhase;
     let lastReportedBest = simRef.current.bestProgress;
     let lastReportedFails = simRef.current.fails;
     let atmosphereT = 0;
@@ -752,36 +750,6 @@ export function ClassroomCanvas({
         hudRefs.current.comboBadge.style.display = showCombo ? 'inline-flex' : 'none';
         if (showCombo) {
           hudRefs.current.comboBadge.textContent = `FOCUS COMBO x${sim.comboMultiplier.toFixed(1)}`;
-        }
-      }
-
-      // Update Sir Status Pill
-      if (sim.sirPhase !== prevPhase || sim.status === 'playing') {
-        prevPhase = sim.sirPhase;
-        const level = getSirAlertLevel(sim.sirPhase);
-        if (hudRefs.current.sirStatusBadge && hudRefs.current.sirStatusLabel) {
-          if (sim.sirPhase === 'SLEEPING') {
-            hudRefs.current.sirStatusBadge.dataset.alert = 'writing';
-            hudRefs.current.sirStatusLabel.textContent =
-              sleepDepth === 'drowsy_start'
-                ? 'Sir ঝিমোচ্ছে · কপি করো!'
-                : 'Sir গভীর ঘুমে · এখন কপি!';
-          } else if (sim.sirPhase === 'DROWSY_TWITCH') {
-            hudRefs.current.sirStatusBadge.dataset.alert = 'warning';
-            hudRefs.current.sirStatusLabel.textContent =
-              'Sir নড়ছে · সাবধান!';
-          } else if (level === 'writing') {
-            hudRefs.current.sirStatusBadge.dataset.alert = 'writing';
-            hudRefs.current.sirStatusLabel.textContent = 'Sir বোর্ডে লিখছে · কপি নিরাপদ';
-          } else if (level === 'warning') {
-            hudRefs.current.sirStatusBadge.dataset.alert = 'warning';
-            hudRefs.current.sirStatusLabel.textContent = sim.sirStartedSleepingWakeup
-              ? 'Sir জেগে উঠছে · হাত ছাড়ো!'
-              : 'Sir ঘুরছে · হাত ছাড়ো!';
-          } else {
-            hudRefs.current.sirStatusBadge.dataset.alert = 'danger';
-            hudRefs.current.sirStatusLabel.textContent = 'Sir তাকিয়ে আছে · থামো!';
-          }
         }
       }
 
@@ -1280,32 +1248,27 @@ export function ClassroomCanvas({
       confetti.update(simDt);
       sceneRefs.atmosphereDust.update(simDt, graphicsQualityRef.current);
 
-      // Update Dynamic Day -> Late Afternoon Color Temperature (scaled to level timeLimit)
-      const scaledElapsed = (sim.elapsedTime / Math.max(1, sim.timeLimit)) * 32;
-      const targetAtmoT = computeAtmosphereProgress(
-        sim.progress,
-        scaledElapsed,
-        sim.status
-      );
-      atmosphereT = THREE.MathUtils.damp(atmosphereT, targetAtmoT, 3.2, dt);
-      const rigParams = computeAtmosphereRigParams(atmosphereT);
-      sceneRefs.hemi.color.copy(_dayHemiSky).lerp(_aftHemiSky, atmosphereT);
-      sceneRefs.hemi.groundColor.copy(_dayHemiGnd).lerp(_aftHemiGnd, atmosphereT);
-      sceneRefs.hemi.intensity = rigParams.hemiIntensity;
-      sceneRefs.keyLight.color.copy(_dayKey).lerp(_aftKey, atmosphereT);
-      sceneRefs.keyLight.intensity = rigParams.keyIntensity;
-      if (graphicsQualityRef.current !== 'low' && !isSoftwareGl) {
+      // Keep Low mode's lighting static to reduce per-frame CPU/GPU work on phones.
+      const isEscaping = sim.status === 'escaping';
+      if (graphicsQualityRef.current !== 'low') {
+        // Update Dynamic Day -> Late Afternoon Color Temperature.
+        const scaledElapsed = (sim.elapsedTime / Math.max(1, sim.timeLimit)) * 32;
+        const targetAtmoT = computeAtmosphereProgress(sim.progress, scaledElapsed, sim.status);
+        atmosphereT = THREE.MathUtils.damp(atmosphereT, targetAtmoT, 3.2, dt);
+        const rigParams = computeAtmosphereRigParams(atmosphereT);
+        sceneRefs.hemi.color.copy(_dayHemiSky).lerp(_aftHemiSky, atmosphereT);
+        sceneRefs.hemi.groundColor.copy(_dayHemiGnd).lerp(_aftHemiGnd, atmosphereT);
+        sceneRefs.hemi.intensity = rigParams.hemiIntensity;
+        sceneRefs.keyLight.color.copy(_dayKey).lerp(_aftKey, atmosphereT);
+        sceneRefs.keyLight.intensity = rigParams.keyIntensity;
         const lightScale = graphicsQualityRef.current === 'high' ? 1 : 0.68;
         sceneRefs.podiumLampLight.intensity = rigParams.podiumLampIntensity * lightScale;
         sceneRefs.deskAccentLight.intensity = rigParams.deskAccentIntensity * lightScale;
-      }
-      sceneRefs.windowGlowMat.color.copy(_dayWinCol).lerp(_aftWinCol, atmosphereT);
-      sceneRefs.windowGlowMat.emissive.copy(_dayWinEmi).lerp(_aftWinEmi, atmosphereT);
-      sceneRefs.windowGlowMat.emissiveIntensity = rigParams.windowEmissiveIntensity;
-      sceneRefs.windowPoolMat.color.copy(_dayWinCol).lerp(_aftWinCol, atmosphereT);
-      sceneRefs.windowPoolMat.opacity = 0.045 + atmosphereT * 0.045;
-      const isEscaping = sim.status === 'escaping';
-      if (graphicsQualityRef.current !== 'low' && !isSoftwareGl) {
+        sceneRefs.windowGlowMat.color.copy(_dayWinCol).lerp(_aftWinCol, atmosphereT);
+        sceneRefs.windowGlowMat.emissive.copy(_dayWinEmi).lerp(_aftWinEmi, atmosphereT);
+        sceneRefs.windowGlowMat.emissiveIntensity = rigParams.windowEmissiveIntensity;
+        sceneRefs.windowPoolMat.color.copy(_dayWinCol).lerp(_aftWinCol, atmosphereT);
+        sceneRefs.windowPoolMat.opacity = 0.045 + atmosphereT * 0.045;
         const escapeLightScale = graphicsQualityRef.current === 'high' ? 1 : 0.68;
         sceneRefs.doorEscapeLight.intensity = THREE.MathUtils.damp(
           sceneRefs.doorEscapeLight.intensity,
@@ -1313,6 +1276,10 @@ export function ClassroomCanvas({
           6,
           dt
         );
+        if (sceneRefs.scene.background instanceof THREE.Color) {
+          sceneRefs.scene.background.copy(_dayBg).lerp(_aftBg, atmosphereT);
+        }
+        sceneRefs.fog.color.copy(_dayBg).lerp(_aftBg, atmosphereT);
       }
       sceneRefs.corridorGlowMat.emissiveIntensity = THREE.MathUtils.damp(
         sceneRefs.corridorGlowMat.emissiveIntensity,
@@ -1320,10 +1287,6 @@ export function ClassroomCanvas({
         6,
         dt
       );
-      if (sceneRefs.scene.background instanceof THREE.Color) {
-        sceneRefs.scene.background.copy(_dayBg).lerp(_aftBg, atmosphereT);
-      }
-      sceneRefs.fog.color.copy(_dayBg).lerp(_aftBg, atmosphereT);
 
       // Camera Choreography (Intro Walk-In, Title Pan, Escape Sprint, Caught Zoom, Gameplay Desk)
       let extraRoll = 0;

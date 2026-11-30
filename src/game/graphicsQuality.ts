@@ -14,7 +14,7 @@ export const GRAPHICS_QUALITY_PROFILES: Record<
   GraphicsQualityProfile
 > = {
   low: {
-    pixelRatioCap: 0.85,
+    pixelRatioCap: 0.65,
     shadows: false,
     shadowMapSize: 256,
     anisotropy: 1,

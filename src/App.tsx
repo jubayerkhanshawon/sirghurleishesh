@@ -96,9 +96,7 @@ const getAutostartNameParam = () => {
 const getInitialGraphicsQuality = (): GraphicsQuality => {
   try {
     const savedQuality = localStorage.getItem(GRAPHICS_QUALITY_STORAGE_KEY);
-    if (isGraphicsQuality(savedQuality)) return savedQuality;
-
-    return detectInitialGraphicsQuality({
+    const detectedQuality = detectInitialGraphicsQuality({
       cores: navigator.hardwareConcurrency,
       memory: (navigator as Navigator & { deviceMemory?: number }).deviceMemory,
       pixelRatio: window.devicePixelRatio,
@@ -106,6 +104,11 @@ const getInitialGraphicsQuality = (): GraphicsQuality => {
         window.matchMedia?.('(pointer: coarse)').matches &&
         Math.min(window.innerWidth, window.innerHeight) <= 768,
     });
+    // A weak phone should start in Low even if another device saved High.
+    // The player can still switch tiers manually from the in-game GFX control.
+    if (detectedQuality === 'low') return 'low';
+    if (isGraphicsQuality(savedQuality)) return savedQuality;
+    return detectedQuality;
   } catch {
     return 'medium';
   }
@@ -1335,26 +1338,7 @@ export default function App() {
               </div>
 
               {/* Compact Sir Cue + Feint Bait + Close Call + Heartbeat */}
-              <div className="mt-2 flex flex-col items-center gap-2">
-                <div
-                  ref={(el) => {
-                    hudRefs.current.sirStatusBadge = el;
-                  }}
-                  data-alert="writing"
-                  role="status"
-                  aria-live="polite"
-                  aria-atomic="true"
-                  className="sir-status-badge inline-flex max-w-[92vw] items-center justify-center gap-2 rounded-md border border-white/10 bg-[#12151d]/95 px-3 py-1 text-center text-[10px] font-bold leading-tight tracking-[0.08em] uppercase shadow sm:text-[11px] sm:tracking-[0.14em] data-[alert=writing]:border-emerald-500/45 data-[alert=writing]:text-emerald-200 data-[alert=warning]:border-amber-400/80 data-[alert=warning]:text-amber-200 data-[alert=danger]:border-red-500 data-[alert=danger]:bg-[#260b10]/98 data-[alert=danger]:text-red-200"
-                >
-                  <span
-                    ref={(el) => {
-                      hudRefs.current.sirStatusLabel = el;
-                    }}
-                  >
-                    SIR SLEEPING · COPY JUBAYER!
-                  </span>
-                </div>
-
+              <div className="mt-2 flex flex-col items-center gap-1 sm:gap-2">
                 {/* Sir Mind-Game Feint / Drowsy Snort Cue */}
                 <div
                   ref={(el) => {
@@ -1441,11 +1425,11 @@ export default function App() {
                     }}
                     data-testid="hud-heartbeat-card"
                     style={{ transform: 'scale(1)' }}
-                    className="inline-flex items-center gap-2.5 rounded-lg border border-red-500/75 bg-[#1c0d12]/95 px-3.5 py-1.5 shadow-[0_0_24px_rgba(239,68,68,0.35)] will-change-transform"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-red-500/75 bg-[#1c0d12]/95 px-2 py-1 shadow-[0_0_16px_rgba(239,68,68,0.28)] will-change-transform sm:gap-2.5 sm:px-3.5 sm:py-1.5 sm:shadow-[0_0_24px_rgba(239,68,68,0.35)]"
                   >
                     <svg
                       viewBox="0 0 24 24"
-                      className="w-5 h-5 text-red-500 shrink-0"
+                      className="h-4 w-4 shrink-0 text-red-500 sm:h-5 sm:w-5"
                       fill="currentColor"
                       aria-hidden="true"
                     >
@@ -1453,7 +1437,7 @@ export default function App() {
                     </svg>
                     <svg
                       viewBox="0 0 64 20"
-                      className="w-14 h-4 text-red-400 shrink-0"
+                      className="h-3 w-10 shrink-0 text-red-400 sm:h-4 sm:w-14"
                       fill="none"
                       stroke="currentColor"
                       strokeWidth="2"
@@ -1468,7 +1452,7 @@ export default function App() {
                         hudRefs.current.heartbeatBpm = el;
                       }}
                       data-testid="hud-heartbeat-bpm"
-                      className="text-xs font-black tracking-[0.12em] uppercase text-red-300 tabular-nums"
+                      className="text-[10px] font-black uppercase tracking-[0.08em] text-red-300 tabular-nums sm:text-xs sm:tracking-[0.12em]"
                     >
                       83 BPM
                     </span>
@@ -1476,13 +1460,13 @@ export default function App() {
                 </div>
 
                 {/* Active Silent Gel, Focus Combo & Chalk Toss Indicators */}
-                <div className="flex flex-wrap items-center justify-center gap-1.5">
+                <div className="flex flex-wrap items-center justify-center gap-1">
                   <span
                     ref={(el) => {
                       hudRefs.current.comboBadge = el;
                     }}
                     style={{ display: 'none' }}
-                    className="items-center rounded-md border border-amber-400/75 bg-[#201608]/95 px-2.5 py-1 text-[11px] font-black uppercase tracking-wider text-amber-300 shadow"
+                    className="items-center rounded-md border border-amber-400/75 bg-[#201608]/95 px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider text-amber-300 shadow sm:px-2.5 sm:py-1 sm:text-[11px]"
                   >
                     FOCUS COMBO x1.5
                   </span>
@@ -1798,23 +1782,6 @@ export default function App() {
             <p className="text-sm sm:text-base text-amber-100/85 max-w-xl mb-4 leading-relaxed drop-shadow-[0_2px_6px_rgba(0,0,0,0.95)]">
               Walk into the exam hall, copy Jubayer&apos;s khata from Bangla to Higher Math while Sir nods off, survive the 99% calculation trap, and sprint out the door when you hit 100%.
             </p>
-
-            <aside
-              className="phone-player-notice mb-4 max-w-xl rounded-xl border border-sky-400/45 bg-[#0b1822]/95 p-3 text-sky-50 shadow-lg"
-              data-testid="phone-player-notice"
-              aria-label="Phone player quick notice"
-            >
-              <div className="mb-1 flex flex-wrap items-center gap-x-2 text-xs font-black uppercase tracking-wider text-sky-300">
-                <span aria-hidden="true">📱</span>
-                <span>Phone Player Notice</span>
-                <span className="rounded-full border border-emerald-400/40 px-2 py-0.5 text-[9px] text-emerald-300">
-                  Portrait Ready
-                </span>
-              </div>
-              <p className="text-xs leading-relaxed text-amber-50/90">
-                নিচের বোতাম চেপে ধরে কপি করো, Sir সতর্ক হলে ছেড়ে দাও। Noise লাল হলে থামো—ছয়টি subject পেরিয়ে Higher Math-এর 99% trap সামলাতে হবে!
-              </p>
-            </aside>
 
             {/* Required Player Nameplate Input */}
             <div className="mb-4 max-w-md">
