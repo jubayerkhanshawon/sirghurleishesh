@@ -175,6 +175,8 @@ export function ClassroomCanvas({
   const isSoftwareGlRef = useRef(false);
   const graphicsQualityRef = useRef(graphicsQuality);
   graphicsQualityRef.current = graphicsQuality;
+  const adaptiveLowFpsRef = useRef<30 | 60>(60);
+  const adaptiveLowPixelRatioRef = useRef(0.65);
   const themeRef = useRef(theme);
   themeRef.current = theme;
   const onHapticRef = useRef(onHaptic);
@@ -336,6 +338,8 @@ export function ClassroomCanvas({
       window.devicePixelRatio || 1,
       isSoftwareGl ? Math.min(profile.pixelRatioCap, 0.75) : profile.pixelRatioCap
     );
+    adaptiveLowFpsRef.current = 60;
+    adaptiveLowPixelRatioRef.current = maxPixelRatio;
 
     const renderer = new THREE.WebGLRenderer({
       antialias: !isSoftwareGl && initialQuality !== 'low',
@@ -388,6 +392,10 @@ export function ClassroomCanvas({
     let frameId = 0;
     let disposed = false;
     let lastTime = performance.now();
+    let nextLowFrameAt = 0;
+    let lowSlowFrameCount = 0;
+    let lowFastFrameCount = 0;
+    let lowLastAdjustmentAt = 0;
     let prevStatus: GameStatus = simRef.current.status;
     let lastReportedBest = simRef.current.bestProgress;
     let lastReportedFails = simRef.current.fails;
@@ -427,9 +435,79 @@ export function ClassroomCanvas({
       if (disposed) return;
 
       const now = performance.now();
+      if (!isSoftwareGl && graphicsQualityRef.current === 'low') {
+        const targetFrameMs = 1000 / adaptiveLowFpsRef.current;
+        if (nextLowFrameAt === 0) nextLowFrameAt = now;
+        if (now + 1 < nextLowFrameAt) {
+          frameId = requestAnimationFrame(tick);
+          return;
+        }
+        nextLowFrameAt += targetFrameMs;
+        if (nextLowFrameAt < now) nextLowFrameAt = now + targetFrameMs;
+      } else {
+        nextLowFrameAt = 0;
+      }
+
       const rawDt = (now - lastTime) / 1000;
       lastTime = now;
       const dt = Math.min(Math.max(rawDt, 0.001), 0.05);
+
+      // LOW mode starts at 60 FPS, capped even on 90/120 Hz phones. If the
+      // device repeatedly misses frames, lower resolution in small steps; at
+      // the minimum scale, settle on a stable 30 FPS instead of fluctuating.
+      if (!isSoftwareGl && graphicsQualityRef.current === 'low') {
+        if (rawDt > 0.038) {
+          lowSlowFrameCount++;
+          lowFastFrameCount = 0;
+        } else if (rawDt < 0.024) {
+          lowFastFrameCount++;
+          lowSlowFrameCount = 0;
+        } else {
+          lowSlowFrameCount = 0;
+          lowFastFrameCount = 0;
+        }
+
+        if (lowSlowFrameCount >= 6 && now - lowLastAdjustmentAt >= 1200) {
+          const currentRatio = adaptiveLowPixelRatioRef.current;
+          const nextRatio = Math.max(0.45, currentRatio - 0.05);
+          if (nextRatio < currentRatio - 0.001) {
+            adaptiveLowPixelRatioRef.current = nextRatio;
+            renderer.setPixelRatio(nextRatio);
+            renderer.setSize(
+              Math.max(1, container.clientWidth || window.innerWidth),
+              Math.max(1, container.clientHeight || window.innerHeight)
+            );
+          } else {
+            adaptiveLowFpsRef.current = 30;
+          }
+          lowSlowFrameCount = 0;
+          lowLastAdjustmentAt = now;
+        } else if (
+          adaptiveLowFpsRef.current === 60 &&
+          lowFastFrameCount >= 240 &&
+          now - lowLastAdjustmentAt >= 5000
+        ) {
+          const preferredRatio = Math.min(
+            window.devicePixelRatio || 1,
+            GRAPHICS_QUALITY_PROFILES.low.pixelRatioCap
+          );
+          const currentRatio = adaptiveLowPixelRatioRef.current;
+          const nextRatio = Math.min(preferredRatio, currentRatio + 0.05);
+          if (nextRatio > currentRatio + 0.001) {
+            adaptiveLowPixelRatioRef.current = nextRatio;
+            renderer.setPixelRatio(nextRatio);
+            renderer.setSize(
+              Math.max(1, container.clientWidth || window.innerWidth),
+              Math.max(1, container.clientHeight || window.innerHeight)
+            );
+          }
+          lowFastFrameCount = 0;
+          lowLastAdjustmentAt = now;
+        }
+      } else {
+        lowSlowFrameCount = 0;
+        lowFastFrameCount = 0;
+      }
 
       const sim = simRef.current;
       const introIsFrozen = sim.status === 'intro' && isTutorialOpenRef.current;
@@ -1450,8 +1528,6 @@ export function ClassroomCanvas({
 
       if (isSoftwareGl) {
         afterDraw(tick);
-      } else if (graphicsQualityRef.current === 'low') {
-        frameId = window.setTimeout(tick, 1000 / 30);
       } else {
         frameId = requestAnimationFrame(tick);
       }
@@ -1460,8 +1536,6 @@ export function ClassroomCanvas({
     if (isSoftwareGl) {
       renderer.render(sceneRefs.scene, camera);
       afterDraw(tick);
-    } else if (graphicsQualityRef.current === 'low') {
-      frameId = window.setTimeout(tick, 0);
     } else {
       frameId = requestAnimationFrame(tick);
     }
@@ -1501,6 +1575,10 @@ export function ClassroomCanvas({
         ? Math.min(profile.pixelRatioCap, 0.75)
         : profile.pixelRatioCap
     );
+    if (graphicsQuality === 'low') {
+      adaptiveLowFpsRef.current = 60;
+      adaptiveLowPixelRatioRef.current = pixelRatio;
+    }
     renderer.setPixelRatio(pixelRatio);
     const rect = container.getBoundingClientRect();
     renderer.setSize(Math.max(1, rect.width), Math.max(1, rect.height));
