@@ -1887,9 +1887,9 @@ export function buildClassroomScene(
   const qualityTextures: THREE.Texture[] = [];
 
   const scene = new THREE.Scene();
-  const bgColor = new THREE.Color(0x111920);
+  const bgColor = new THREE.Color(0x39363a);
   scene.background = bgColor;
-  const fog = new THREE.FogExp2(0x111920, 0.045);
+  const fog = new THREE.FogExp2(0x39363a, 0.04);
   scene.fog = fog;
 
   const profile = GRAPHICS_QUALITY_PROFILES[quality];
@@ -1909,11 +1909,11 @@ export function buildClassroomScene(
   const boardCtx = boardAsset.ctx;
 
   // Dynamic Day -> Late Afternoon Lighting Rig (<= 1 shadow caster, <= 4 unshadowed PointLights)
-  const hemi = new THREE.HemisphereLight(0x7696ad, 0x252a2b, 0.78);
+  const hemi = new THREE.HemisphereLight(0xc8dcff, 0x4b3d32, 1.08);
   scene.add(hemi);
 
-  // Cool window-side key light balances the warm podium and board accents.
-  const keyLight = new THREE.DirectionalLight(0xc7d6dc, 1.82);
+  // Warm sunlight balances the cool window fill and classroom accents.
+  const keyLight = new THREE.DirectionalLight(0xffd6a3, 2.15);
   keyLight.position.set(-4.8, 5.1, -0.8);
   keyLight.castShadow = !isSoftwareGl && profile.shadows;
   if (!isSoftwareGl) {
@@ -1945,7 +1945,7 @@ export function buildClassroomScene(
   doorEscapeLight.position.set(6.2, 2.2, -3.35);
   scene.add(doorEscapeLight);
 
-  // Room Architecture (Dark charcoal walls + wooden floor + ceiling beams)
+  // Room Architecture (warm, readable classroom palette with cool daylight fill)
   const floorMat = track(
     new THREE.MeshStandardMaterial({
       map: woodTex.map,
@@ -1966,7 +1966,7 @@ export function buildClassroomScene(
 
   const wallMat = track(
     new THREE.MeshStandardMaterial({
-      color: quality === 'low' ? 0x252e36 : 0xffffff,
+      color: quality === 'low' ? 0x49464a : 0xffffff,
       map: quality === 'low' ? null : wallSurfaceTex,
       bumpMap: quality === 'low' ? null : wallBump,
       bumpScale: quality === 'high' ? 0.012 : quality === 'medium' ? 0.007 : 0,
@@ -2139,7 +2139,7 @@ export function buildClassroomScene(
 
   const ceiling = new THREE.Mesh(
     track(new THREE.PlaneGeometry(11, 11)),
-    track(new THREE.MeshStandardMaterial({ color: 0x0e1016, roughness: 0.95 }))
+    track(new THREE.MeshStandardMaterial({ color: 0x343239, roughness: 0.95 }))
   );
   ceiling.rotation.x = Math.PI / 2;
   ceiling.position.y = 4.45;

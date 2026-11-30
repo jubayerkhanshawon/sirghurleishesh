@@ -14,8 +14,8 @@ export interface ClassroomThemePalette {
 
 export const CLASSROOM_THEME_PALETTES: Record<ClassroomTheme, ClassroomThemePalette> = {
   classic: {
-    background: 0x111920, fog: 0x111920, wall: 0x252e36, floor: 0xc29a70,
-    desks: 0x76583b, sky: 0x7696ad, ground: 0x252a2b, keyLight: 0xc7d6dc, boardGlow: 0x6e9b78,
+    background: 0x39363a, fog: 0x39363a, wall: 0x49464a, floor: 0xc99a67,
+    desks: 0x8b6340, sky: 0xc8dcff, ground: 0x4b3d32, keyLight: 0xffd6a3, boardGlow: 0x82ad83,
   },
   night: {
     background: 0x080e1b, fog: 0x0a1222, wall: 0x8293b4, floor: 0x9b8069,
