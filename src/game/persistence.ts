@@ -26,6 +26,7 @@ export interface PersistentStats {
   totalCaught: number;
   totalPoints: number;
   spentPoints: number;
+  totalCloseCalls: number;
   rageQuits: number;
   highestStageUnlocked: number;
   purchasedCosmeticIds: string[];
@@ -48,6 +49,7 @@ export function createDefaultPersistentStats(): PersistentStats {
     totalCaught: 0,
     totalPoints: 0,
     spentPoints: 0,
+    totalCloseCalls: 0,
     rageQuits: 0,
     highestStageUnlocked: 0,
     purchasedCosmeticIds: [...DEFAULT_PURCHASED_COSMETICS],
@@ -107,6 +109,7 @@ export function loadPersistentStats(
     const bestStreak = clampNonNegInt(parsed.bestStreak);
     const totalPoints = clampNonNegInt(parsed.totalPoints);
     const spentPoints = Math.min(totalPoints, clampNonNegInt(parsed.spentPoints));
+    const totalCloseCalls = clampNonNegInt(parsed.totalCloseCalls);
     const highestFailedProgress = clampNonNegInt(
       parsed.highestFailedProgress,
       99
@@ -130,6 +133,7 @@ export function loadPersistentStats(
       totalCaught,
       totalPoints,
       spentPoints,
+      totalCloseCalls,
       rageQuits,
       highestStageUnlocked,
       purchasedCosmeticIds,
@@ -183,6 +187,7 @@ export function applyCompletedPaperStats(
     newStreak: number;
     paperScore: number;
     stageUnlocked: number;
+    closeCalls?: number;
   }
 ): PersistentStats {
   const bestStreak = Math.max(prev.bestStreak, Math.max(0, opts.newStreak));
@@ -192,6 +197,7 @@ export function applyCompletedPaperStats(
     bestStreak,
     totalPapersCompleted: prev.totalPapersCompleted + 1,
     totalPoints,
+    totalCloseCalls: prev.totalCloseCalls + Math.max(0, Math.floor(opts.closeCalls ?? 0)),
     highestStageUnlocked: Math.max(
       prev.highestStageUnlocked,
       Math.min(5, Math.max(0, opts.stageUnlocked))

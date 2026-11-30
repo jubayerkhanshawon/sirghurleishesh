@@ -93,6 +93,15 @@ import {
 } from './game/achievements';
 import { uiText, UiTextKey } from './game/uiTranslations';
 import { loadLocalCareerStats, LocalCareerStats, recordLocalEscape, recordLocalRun, resetLocalCareerStats, saveLocalCareerStats } from './game/localCareerStats';
+import {
+  getStoreMissionProgress,
+  loadStoreMissionClaims,
+  resetStoreMissionClaims,
+  saveStoreMissionClaims,
+  STORE_MISSIONS,
+  StoreMission,
+  StoreMissionId,
+} from './game/storeMissions';
 
 const FIRST_RUN_TUTORIAL_KEY = 'sirghurleishesh.first-run-tutorial.v1';
 
@@ -157,6 +166,9 @@ export default function App() {
     loadPersistentStats()
   );
   const [localCareerStats, setLocalCareerStats] = useState<LocalCareerStats>(loadLocalCareerStats);
+  const [storeMissionClaims, setStoreMissionClaims] = useState<StoreMissionId[]>(loadStoreMissionClaims);
+  const storeMissionClaimsRef = useRef(storeMissionClaims);
+  storeMissionClaimsRef.current = storeMissionClaims;
   const [appSettings, setAppSettings] = useState<AppSettings>(loadAppSettings);
   const isMuted = appSettings.muted;
   const introLanguage = appSettings.language;
@@ -711,6 +723,7 @@ export default function App() {
         newStreak: nextSnap.streak,
         paperScore: nextSnap.score,
         stageUnlocked: Math.min(TOTAL_SUBJECTS - 1, nextSnap.paperNumber),
+        closeCalls: nextSnap.closeCalls,
       });
     } else if (nextSnap.status === 'caught' || nextSnap.status === 'timeout') {
       nextStats = applyFailedRunStats(prevStats, {
@@ -801,6 +814,30 @@ export default function App() {
     savePersistentStats(nextStats);
   }, []);
 
+  const handleClaimStoreMission = useCallback((mission: StoreMission) => {
+    const currentClaims = storeMissionClaimsRef.current;
+    if (currentClaims.includes(mission.id)) return;
+    const progress = getStoreMissionProgress(
+      mission,
+      savedStatsRef.current,
+      localCareerStatsRef.current
+    );
+    if (progress < mission.target) return;
+
+    const nextClaims = [...currentClaims, mission.id];
+    storeMissionClaimsRef.current = nextClaims;
+    setStoreMissionClaims(nextClaims);
+    saveStoreMissionClaims(nextClaims);
+
+    const prev = savedStatsRef.current;
+    const nextStats = { ...prev, totalPoints: prev.totalPoints + mission.reward };
+    savedStatsRef.current = nextStats;
+    setSavedStats(nextStats);
+    savePersistentStats(nextStats);
+    audioRef.current.unlock();
+    audioRef.current.playUnlockChime();
+  }, []);
+
   const handleUsePowerUp = useCallback((id: PowerUpId) => {
     if (simRef.current.status !== 'playing') return;
     const prev = savedStatsRef.current;
@@ -828,6 +865,10 @@ export default function App() {
   const handleResetSavedStats = useCallback(() => {
     const fresh = resetPersistentStats();
     const freshLocalStats = resetLocalCareerStats();
+    const freshMissionClaims: StoreMissionId[] = [];
+    resetStoreMissionClaims();
+    storeMissionClaimsRef.current = freshMissionClaims;
+    setStoreMissionClaims(freshMissionClaims);
     localCareerStatsRef.current = freshLocalStats;
     setLocalCareerStats(freshLocalStats);
     setSavedStats(fresh);
@@ -2264,6 +2305,60 @@ export default function App() {
             </div>
 
             <div className="space-y-5 mt-5">
+              <section className="rounded-xl border border-sky-400/25 bg-gradient-to-br from-sky-950/35 to-[#0d1016] p-3 sm:p-4" aria-labelledby="store-mission-title">
+                <div className="mb-3 flex items-start justify-between gap-3">
+                  <div>
+                    <p className="text-[9px] font-black uppercase tracking-[0.2em] text-sky-300/80">{appSettings.language === 'bn' ? 'ক্যারিয়ার কন্ট্রাক্ট' : 'CAREER CONTRACTS'}</p>
+                    <h3 id="store-mission-title" className="mt-0.5 text-sm font-black text-sky-100">{appSettings.language === 'bn' ? 'মিশন বোর্ড' : 'Mission Board'}</h3>
+                    <p className="mt-1 text-[10px] leading-relaxed text-sky-100/55">{appSettings.language === 'bn' ? 'মিশন একবারই claim করা যাবে · কোনো daily reset নেই' : 'One-time career missions · no daily reset'}</p>
+                  </div>
+                  <span className="shrink-0 rounded-full border border-sky-300/20 bg-sky-300/10 px-2 py-1 text-[9px] font-bold uppercase tracking-wider text-sky-100/70">
+                    {storeMissionClaims.length}/{STORE_MISSIONS.length} {appSettings.language === 'bn' ? 'সম্পন্ন' : 'CLAIMED'}
+                  </span>
+                </div>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {STORE_MISSIONS.map((mission, index) => {
+                    const progress = getStoreMissionProgress(mission, savedStats, localCareerStats);
+                    const claimed = storeMissionClaims.includes(mission.id);
+                    const complete = progress >= mission.target;
+                    const progressPercent = Math.min(100, (progress / mission.target) * 100);
+                    return (
+                      <article key={mission.id} className={`rounded-lg border p-3 ${claimed ? 'border-emerald-500/20 bg-emerald-950/15' : complete ? 'border-amber-300/35 bg-amber-400/5' : 'border-white/8 bg-black/15'}`}>
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0">
+                            <p className="text-[9px] font-extrabold uppercase tracking-[0.14em] text-sky-300/60">{appSettings.language === 'bn' ? `মিশন ${index + 1}` : `MISSION ${String(index + 1).padStart(2, '0')}`}</p>
+                            <h4 className="truncate text-xs font-extrabold text-amber-50">{appSettings.language === 'bn' ? mission.titleBn : mission.title}</h4>
+                          </div>
+                          <span className="shrink-0 text-[10px] font-black tabular-nums text-amber-300">+{mission.reward.toLocaleString()} PTS</span>
+                        </div>
+                        <p className="mt-1 min-h-7 text-[10px] leading-snug text-white/55">{appSettings.language === 'bn' ? mission.descriptionBn : mission.description}</p>
+                        <div className="mt-2 flex items-center justify-between gap-2 text-[9px] font-bold tabular-nums">
+                          <span className="text-white/55">{appSettings.language === 'bn' ? 'অগ্রগতি' : 'PROGRESS'} · {progress}/{mission.target}</span>
+                          <button
+                            type="button"
+                            disabled={!complete || claimed}
+                            onClick={() => handleClaimStoreMission(mission)}
+                            className={`rounded-md px-2 py-1 text-[9px] font-black uppercase tracking-wider transition-colors ${claimed ? 'cursor-default bg-emerald-500/10 text-emerald-300/60' : complete ? 'bg-amber-400 text-[#17130a] hover:bg-amber-300' : 'cursor-not-allowed bg-white/5 text-white/30'}`}
+                          >
+                            {claimed ? (appSettings.language === 'bn' ? 'পাওয়া হয়েছে' : 'CLAIMED') : complete ? (appSettings.language === 'bn' ? 'পুরস্কার নাও' : 'CLAIM') : (appSettings.language === 'bn' ? 'চলছে' : 'IN PROGRESS')}
+                          </button>
+                        </div>
+                        <div
+                          className="mt-1.5 h-1 overflow-hidden rounded-full bg-black/45"
+                          role="progressbar"
+                          aria-label={`${mission.title} progress`}
+                          aria-valuemin={0}
+                          aria-valuemax={mission.target}
+                          aria-valuenow={progress}
+                        >
+                          <div className={`h-full rounded-full transition-[width] duration-300 ${claimed ? 'bg-emerald-400/60' : complete ? 'bg-amber-300' : 'bg-sky-400/70'}`} style={{ width: `${progressPercent}%` }} />
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              </section>
+
               <div>
                 <h3 className="text-xs font-bold uppercase tracking-wider text-emerald-300/90 mb-2.5">
                   {appSettings.language === 'bn' ? 'পরীক্ষার সরঞ্জাম' : 'Active Exam Tools (Consumables)'}
