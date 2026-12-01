@@ -105,6 +105,49 @@ import {
 } from './game/storeMissions';
 
 const FIRST_RUN_TUTORIAL_KEY = 'sirghurleishesh.first-run-tutorial.v1';
+const AUTO_LEADERBOARD_NAME_KEY = 'sirghurleishesh.auto-leaderboard-name.v1';
+const AUTO_LEADERBOARD_QUEUE_KEY = 'sirghurleishesh.auto-leaderboard-queue.v1';
+
+interface PendingLeaderboardRun {
+  key: string;
+  score: number;
+  subjects: number;
+}
+
+function getOrCreateAutoLeaderboardName(): string {
+  try {
+    const existing = localStorage.getItem(AUTO_LEADERBOARD_NAME_KEY);
+    if (existing && /^PLAYER-\d{6}$/.test(existing)) return existing;
+    const generated = `PLAYER-${Math.floor(100_000 + Math.random() * 900_000)}`;
+    localStorage.setItem(AUTO_LEADERBOARD_NAME_KEY, generated);
+    return generated;
+  } catch {
+    return `PLAYER-${Math.floor(100_000 + Math.random() * 900_000)}`;
+  }
+}
+
+function readPendingLeaderboardRuns(): PendingLeaderboardRun[] {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(AUTO_LEADERBOARD_QUEUE_KEY) ?? '[]');
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((entry): entry is PendingLeaderboardRun =>
+      !!entry && typeof entry === 'object' &&
+      typeof entry.key === 'string' &&
+      Number.isInteger(entry.score) && entry.score >= 0 && entry.score <= 200_000 &&
+      Number.isInteger(entry.subjects) && entry.subjects >= 1 && entry.subjects <= TOTAL_SUBJECTS
+    );
+  } catch {
+    return [];
+  }
+}
+
+function writePendingLeaderboardRuns(entries: PendingLeaderboardRun[]): void {
+  try {
+    localStorage.setItem(AUTO_LEADERBOARD_QUEUE_KEY, JSON.stringify(entries));
+  } catch {
+    // A run can still be played if browser storage is full or unavailable.
+  }
+}
 
 function hasSeenFirstRunTutorial(): boolean {
   try {
@@ -282,13 +325,8 @@ export default function App() {
   const [leaderboardError, setLeaderboardError] = useState('');
   const [leaderboardMessage, setLeaderboardMessage] = useState('');
   const [leaderboardLoading, setLeaderboardLoading] = useState(false);
-  const [leaderboardSubmitting, setLeaderboardSubmitting] = useState(false);
   const [leaderboardRefresh, setLeaderboardRefresh] = useState(0);
-  const [leaderboardPendingScore, setLeaderboardPendingScore] = useState<number | null>(null);
-  const [leaderboardPendingSubjects, setLeaderboardPendingSubjects] = useState<number | null>(null);
-  const [leaderboardName, setLeaderboardName] = useState(
-    () => `PLAYER-${Math.floor(1000 + Math.random() * 9000)}`
-  );
+  const [autoLeaderboardName] = useState(getOrCreateAutoLeaderboardName);
   const [isOnline, setIsOnline] = useState(() =>
     typeof navigator === 'undefined' || navigator.onLine
   );
@@ -760,6 +798,61 @@ export default function App() {
     setGraphicsQuality('low');
   }, []);
 
+  const leaderboardFlushInFlightRef = useRef(false);
+  const queueRunScoreForLeaderboard = useCallback((score: number, subjects: number, key: string) => {
+    if (score <= 0 || subjects < 1 || subjects > TOTAL_SUBJECTS) return;
+    const queued = readPendingLeaderboardRuns();
+    if (queued.some((entry) => entry.key === key)) return;
+    const candidate = {key, score, subjects};
+    const best = [...queued, candidate].sort((a, b) => b.score - a.score || b.subjects - a.subjects)[0];
+    writePendingLeaderboardRuns([best]);
+    setLeaderboardMessage('');
+    setLeaderboardError('');
+  }, []);
+
+  const flushLeaderboardQueue = useCallback(async () => {
+    if (!navigator.onLine || leaderboardFlushInFlightRef.current) return;
+    leaderboardFlushInFlightRef.current = true;
+    try {
+      while (navigator.onLine) {
+        const next = readPendingLeaderboardRuns()[0];
+        if (!next) break;
+        const response = await fetchGameApi('/api/leaderboard', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify({displayName: autoLeaderboardName, score: next.score, subjects: next.subjects}),
+        }, {retryIdempotentWrite: true});
+        const data = await response.json() as LeaderboardResponse;
+        if (!response.ok) throw new Error(data.error || 'Automatic score save failed.');
+        writePendingLeaderboardRuns(readPendingLeaderboardRuns().filter((entry) => entry.key !== next.key));
+        setLeaderboardError('');
+        setLeaderboardMessage(appSettingsRef.current.language === 'bn'
+          ? `স্কোর অটো-সেভ হয়েছে · ${autoLeaderboardName}`
+          : `Score auto-saved · ${autoLeaderboardName}`);
+        setLeaderboardRefresh((value) => value + 1);
+      }
+    } catch (error) {
+      setLeaderboardError(error instanceof Error ? error.message : 'Score could not be auto-saved yet.');
+    } finally {
+      leaderboardFlushInFlightRef.current = false;
+    }
+  }, [autoLeaderboardName]);
+
+  useEffect(() => {
+    const flushWhenOnline = () => { void flushLeaderboardQueue(); };
+    flushWhenOnline();
+    window.addEventListener('online', flushWhenOnline);
+    return () => window.removeEventListener('online', flushWhenOnline);
+  }, [flushLeaderboardQueue]);
+
+  const autoSubmitRunScore = useCallback((result: SnapshotStats) => {
+    const score = result.runScore + (result.status === 'won' ? 0 : result.score);
+    if (score <= 0) return;
+    const key = `${result.paperNumber}:${result.status}:${score}:${result.totalRunTime.toFixed(2)}`;
+    queueRunScoreForLeaderboard(score, result.paperNumber, key);
+    void flushLeaderboardQueue();
+  }, [flushLeaderboardQueue, queueRunScoreForLeaderboard]);
+
   const handleStatusChange = useCallback((nextSnap: SnapshotStats) => {
     holdingWriteRef.current = false;
     setSnapshot(nextSnap);
@@ -812,6 +905,8 @@ export default function App() {
       return;
     }
 
+    autoSubmitRunScore(nextSnap);
+
     const prevStats = savedStatsRef.current;
     let nextStats = prevStats;
     setMarksheetCopied(false);
@@ -850,7 +945,7 @@ export default function App() {
     setSavedStats(nextStats);
     savePersistentStats(nextStats);
     simRef.current.highestUnlockedLevel = nextStats.highestStageUnlocked;
-  }, [handleHaptic, updateLocalCareerStats]);
+  }, [autoSubmitRunScore, handleHaptic, updateLocalCareerStats]);
 
   const closeTutorialAndPlay = useCallback(() => {
     setShowTutorial(false);
@@ -1006,37 +1101,9 @@ export default function App() {
     );
   }, []);
 
-  const openLeaderboard = (score: number | null = null, subjects: number | null = null) => {
-    setLeaderboardPendingScore(score);
-    setLeaderboardPendingSubjects(subjects);
-    setLeaderboardMessage('');
-    setLeaderboardError('');
+  const openLeaderboard = () => {
     setLeaderboardOpen(true);
-  };
-
-  const handleLeaderboardSubmit = async () => {
-    const displayName = sanitizeStudentName(leaderboardName);
-    if (!displayName || leaderboardPendingScore === null || leaderboardPendingSubjects === null) return;
-    setLeaderboardSubmitting(true);
-    setLeaderboardMessage('');
-    setLeaderboardError('');
-    try {
-      const response = await fetchGameApi('/api/leaderboard', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ displayName, score: leaderboardPendingScore, subjects: leaderboardPendingSubjects }),
-      }, {retryIdempotentWrite: true});
-      const data = (await response.json()) as LeaderboardResponse;
-      if (!response.ok) throw new Error(data.error || 'Score could not be submitted.');
-      setLeaderboardMessage('Score saved! This nickname keeps its best score.');
-      setLeaderboardRefresh((value) => value + 1);
-    } catch (error) {
-      setLeaderboardError(
-        error instanceof Error ? error.message : 'Score could not be submitted. Try again.'
-      );
-    } finally {
-      setLeaderboardSubmitting(false);
-    }
+    void flushLeaderboardQueue();
   };
 
   const handleSendFeedback = async () => {
@@ -1351,7 +1418,6 @@ export default function App() {
 
   const isGameOver =
     uiStatus === 'caught' || uiStatus === 'timeout' || uiStatus === 'won';
-  const leaderboardRunScore = snapshot.runScore + (uiStatus === 'won' ? 0 : snapshot.score);
   const currentPaperCfg = getPaperStageConfig(activePaperNumber);
   const trapWidthPct = Math.max(5, 100 - currentPaperCfg.trapThreshold);
   const availablePoints = getAvailablePoints(savedStats);
@@ -3152,16 +3218,6 @@ export default function App() {
                   {shareMessage && <p role="status" className="text-center text-[11px] text-emerald-200/80">{shareMessage}</p>}
                 </div>
               )}
-              {leaderboardRunScore > 0 && (
-                <button
-                  type="button"
-                  data-testid="submit-leaderboard-score-btn"
-                  onClick={() => openLeaderboard(leaderboardRunScore, snapshot.paperNumber)}
-                  className="col-span-2 inline-flex min-h-12 min-w-0 items-center justify-center gap-2 rounded-lg border border-sky-400/35 bg-sky-500/10 px-3 py-3 text-sm font-extrabold text-sky-100 transition-colors hover:border-sky-300 hover:bg-sky-500/20 cursor-pointer sm:basis-full"
-                >
-                  <Trophy className="h-4 w-4 text-amber-300" /> {t('submitScore')}
-                </button>
-              )}
               {uiStatus === 'won' && snapshot.isHigherMath ? (
                 <button
                   type="button"
@@ -3371,40 +3427,11 @@ export default function App() {
             </div>
 
             <div className="max-h-[calc(90dvh-4.5rem)] space-y-3 overflow-y-auto p-4 sm:p-5">
-              {leaderboardPendingScore !== null && leaderboardPendingSubjects !== null && (
-                <div className="rounded-xl border border-sky-400/25 bg-sky-400/5 p-3">
-                  <p className="text-xs font-bold text-sky-100">
-                    {appSettings.language === 'bn'
-                      ? `${leaderboardPendingSubjects}/${TOTAL_SUBJECTS} বিষয় পর্যন্ত · ${leaderboardPendingScore.toLocaleString()} পয়েন্ট`
-                      : `${leaderboardPendingSubjects}/${TOTAL_SUBJECTS} subjects reached · ${leaderboardPendingScore.toLocaleString()} pts`}
-                  </p>
-                  <label htmlFor="leaderboard-nickname" className="mt-3 block text-[10px] font-bold uppercase tracking-wider text-amber-100/70">
-                    {t('publicNickname')}
-                  </label>
-                  <input
-                    id="leaderboard-nickname"
-                    data-testid="leaderboard-nickname"
-                    type="text"
-                    maxLength={MAX_STUDENT_NAME_LENGTH}
-                    value={leaderboardName}
-                    onChange={(event) => setLeaderboardName(event.target.value.slice(0, MAX_STUDENT_NAME_LENGTH))}
-                    className="mt-1.5 min-h-11 w-full rounded-lg border border-white/15 bg-[#090c12] px-3 text-sm font-bold text-amber-50 outline-none focus:border-sky-300"
-                    placeholder={appSettings.language === 'bn' ? 'একটি ডাকনাম বেছে নাও' : 'Choose a nickname'}
-                  />
-                  <p className="mt-1.5 text-[10px] leading-relaxed text-amber-100/55">
-                    {appSettings.language === 'bn' ? 'ডাকনাম ও স্কোর সবার জন্য দেখা যাবে। নিজের নাম বা যোগাযোগের তথ্য দিও না।' : 'Nickname and score are public. Use a game nickname, not your real name or contact details.'}
-                  </p>
-                  <button
-                    type="button"
-                    data-testid="confirm-leaderboard-submit-btn"
-                    disabled={leaderboardSubmitting || !sanitizeStudentName(leaderboardName)}
-                    onClick={handleLeaderboardSubmit}
-                    className="mt-3 min-h-11 w-full rounded-lg bg-sky-400 px-3 py-2 text-sm font-extrabold text-[#081019] transition-colors hover:bg-sky-300 disabled:cursor-not-allowed disabled:opacity-50"
-                  >
-                    {leaderboardSubmitting ? 'Saving score…' : 'Save my score'}
-                  </button>
-                </div>
-              )}
+              <div className="rounded-xl border border-sky-400/20 bg-sky-400/5 p-3 text-xs leading-relaxed text-sky-100/80">
+                {appSettings.language === 'bn'
+                  ? `প্রতি run শেষ হলে স্কোর অটো-সেভ হয়: ${autoLeaderboardName} · alias, score ও stage সবার জন্য দেখা যায়।`
+                  : `Run scores save automatically as ${autoLeaderboardName}. The alias, score, and stage reached are public.`}
+              </div>
 
               {leaderboardMessage && <p role="status" className="rounded-lg bg-emerald-500/10 px-3 py-2 text-xs font-bold text-emerald-300">{leaderboardMessage}</p>}
               {leaderboardError && (
@@ -3432,7 +3459,7 @@ export default function App() {
                 ) : null}
               </div>
               <p className="text-center text-[10px] leading-relaxed text-amber-100/45">
-                {appSettings.language === 'bn' ? 'প্রতি ডাকনামের সেরা স্কোর · অসম্পূর্ণ রানও চলবে · অ্যাকাউন্ট লাগবে না' : 'Best score per nickname · Partial runs count · No account required'}
+                {appSettings.language === 'bn' ? 'প্রতি anonymous alias-এর সেরা স্কোর · অসম্পূর্ণ রানও চলবে · অ্যাকাউন্ট লাগবে না' : 'Best score per anonymous alias · Partial runs count · No account required'}
               </p>
             </div>
           </section>

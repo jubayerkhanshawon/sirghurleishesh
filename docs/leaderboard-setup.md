@@ -1,6 +1,6 @@
 # Global leaderboard setup
 
-The game includes a Vercel API endpoint and Supabase SQL schema for a public top-score board. Players can deliberately submit a run after reaching any subject; all six subjects do not need to be cleared. Entries contain a chosen nickname, run score, and furthest subject reached. No account or contact details are collected. A nickname keeps the same player's best score.
+The game includes a Vercel API endpoint and Supabase SQL schema for a public top-score board. Each run is submitted automatically after a subject is cleared or the run ends; all six subjects do not need to be cleared. Entries use a stable anonymous browser alias, run score, and furthest subject reached. No account or contact details are collected. The alias keeps that browser's best score.
 
 ## Turn it on
 
