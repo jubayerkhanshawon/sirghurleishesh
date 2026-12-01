@@ -285,6 +285,7 @@ export default function App() {
   const [leaderboardSubmitting, setLeaderboardSubmitting] = useState(false);
   const [leaderboardRefresh, setLeaderboardRefresh] = useState(0);
   const [leaderboardPendingScore, setLeaderboardPendingScore] = useState<number | null>(null);
+  const [leaderboardPendingSubjects, setLeaderboardPendingSubjects] = useState<number | null>(null);
   const [leaderboardName, setLeaderboardName] = useState(
     () => `PLAYER-${Math.floor(1000 + Math.random() * 9000)}`
   );
@@ -1005,8 +1006,9 @@ export default function App() {
     );
   }, []);
 
-  const openLeaderboard = (score: number | null = null) => {
+  const openLeaderboard = (score: number | null = null, subjects: number | null = null) => {
     setLeaderboardPendingScore(score);
+    setLeaderboardPendingSubjects(subjects);
     setLeaderboardMessage('');
     setLeaderboardError('');
     setLeaderboardOpen(true);
@@ -1014,7 +1016,7 @@ export default function App() {
 
   const handleLeaderboardSubmit = async () => {
     const displayName = sanitizeStudentName(leaderboardName);
-    if (!displayName || leaderboardPendingScore === null) return;
+    if (!displayName || leaderboardPendingScore === null || leaderboardPendingSubjects === null) return;
     setLeaderboardSubmitting(true);
     setLeaderboardMessage('');
     setLeaderboardError('');
@@ -1022,7 +1024,7 @@ export default function App() {
       const response = await fetchGameApi('/api/leaderboard', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ displayName, score: leaderboardPendingScore, subjects: TOTAL_SUBJECTS }),
+        body: JSON.stringify({ displayName, score: leaderboardPendingScore, subjects: leaderboardPendingSubjects }),
       }, {retryIdempotentWrite: true});
       const data = (await response.json()) as LeaderboardResponse;
       if (!response.ok) throw new Error(data.error || 'Score could not be submitted.');
@@ -1349,6 +1351,7 @@ export default function App() {
 
   const isGameOver =
     uiStatus === 'caught' || uiStatus === 'timeout' || uiStatus === 'won';
+  const leaderboardRunScore = snapshot.runScore + (uiStatus === 'won' ? 0 : snapshot.score);
   const currentPaperCfg = getPaperStageConfig(activePaperNumber);
   const trapWidthPct = Math.max(5, 100 - currentPaperCfg.trapThreshold);
   const availablePoints = getAvailablePoints(savedStats);
@@ -3149,11 +3152,11 @@ export default function App() {
                   {shareMessage && <p role="status" className="text-center text-[11px] text-emerald-200/80">{shareMessage}</p>}
                 </div>
               )}
-              {uiStatus === 'won' && snapshot.isHigherMath && (
+              {leaderboardRunScore > 0 && (
                 <button
                   type="button"
                   data-testid="submit-leaderboard-score-btn"
-                  onClick={() => openLeaderboard(snapshot.runScore)}
+                  onClick={() => openLeaderboard(leaderboardRunScore, snapshot.paperNumber)}
                   className="col-span-2 inline-flex min-h-12 min-w-0 items-center justify-center gap-2 rounded-lg border border-sky-400/35 bg-sky-500/10 px-3 py-3 text-sm font-extrabold text-sky-100 transition-colors hover:border-sky-300 hover:bg-sky-500/20 cursor-pointer sm:basis-full"
                 >
                   <Trophy className="h-4 w-4 text-amber-300" /> {t('submitScore')}
@@ -3354,7 +3357,7 @@ export default function App() {
           >
             <div className="flex items-start justify-between gap-3 border-b border-white/10 px-4 py-3.5 sm:px-5">
               <div>
-              <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-sky-300/75">{appSettings.language === 'bn' ? 'ছয় বিষয় শেষ করার স্কোর' : 'Six-subject clear scores'}</p>
+              <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-sky-300/75">{appSettings.language === 'bn' ? 'সর্বোচ্চ রান স্কোর' : 'Top run scores'}</p>
                 <h2 id="leaderboard-title" className="mt-0.5 text-xl font-black text-amber-50">{t('leaderboard')}</h2>
               </div>
               <button
@@ -3368,10 +3371,12 @@ export default function App() {
             </div>
 
             <div className="max-h-[calc(90dvh-4.5rem)] space-y-3 overflow-y-auto p-4 sm:p-5">
-              {leaderboardPendingScore !== null && (
+              {leaderboardPendingScore !== null && leaderboardPendingSubjects !== null && (
                 <div className="rounded-xl border border-sky-400/25 bg-sky-400/5 p-3">
                   <p className="text-xs font-bold text-sky-100">
-                    {appSettings.language === 'bn' ? `${TOTAL_SUBJECTS}টি বিষয় শেষ · ${leaderboardPendingScore.toLocaleString()} পয়েন্ট` : `Cleared all ${TOTAL_SUBJECTS} subjects · ${leaderboardPendingScore.toLocaleString()} pts`}
+                    {appSettings.language === 'bn'
+                      ? `${leaderboardPendingSubjects}/${TOTAL_SUBJECTS} বিষয় পর্যন্ত · ${leaderboardPendingScore.toLocaleString()} পয়েন্ট`
+                      : `${leaderboardPendingSubjects}/${TOTAL_SUBJECTS} subjects reached · ${leaderboardPendingScore.toLocaleString()} pts`}
                   </p>
                   <label htmlFor="leaderboard-nickname" className="mt-3 block text-[10px] font-bold uppercase tracking-wider text-amber-100/70">
                     {t('publicNickname')}
@@ -3410,7 +3415,7 @@ export default function App() {
 
               <div className="overflow-hidden rounded-xl border border-white/10">
                 <div className="grid grid-cols-[2.5rem_minmax(0,1fr)_auto] gap-2 bg-white/5 px-3 py-2 text-[9px] font-bold uppercase tracking-wider text-amber-100/55">
-                  <span>#</span><span>{appSettings.language === 'bn' ? 'ডাকনাম' : 'Nickname'}</span><span>{t('score')}</span>
+                  <span>#</span><span>{appSettings.language === 'bn' ? 'ডাকনাম' : 'Nickname'}</span><span>{appSettings.language === 'bn' ? 'স্কোর · বিষয়' : 'Score · Stage'}</span>
                 </div>
                 {leaderboardLoading ? (
                   <p className="px-3 py-6 text-center text-xs text-amber-100/60">{appSettings.language === 'bn' ? 'স্কোর লোড হচ্ছে…' : 'Loading scores…'}</p>
@@ -3419,15 +3424,15 @@ export default function App() {
                     <div key={entry.id} className="grid grid-cols-[2.5rem_minmax(0,1fr)_auto] items-center gap-2 border-t border-white/5 px-3 py-2.5 text-sm">
                       <span className="font-bold tabular-nums text-amber-400">{index + 1}</span>
                       <span className="truncate font-semibold text-amber-50">{entry.display_name}</span>
-                      <span className="font-black tabular-nums text-emerald-300">{Number(entry.score).toLocaleString()}</span>
+                      <span className="text-right"><strong className="font-black tabular-nums text-emerald-300">{Number(entry.score).toLocaleString()}</strong><span className="ml-1.5 text-[10px] tabular-nums text-emerald-100/45">{entry.subjects}/{TOTAL_SUBJECTS}</span></span>
                     </div>
                   ))
                 ) : !leaderboardError ? (
-                  <p className="px-3 py-6 text-center text-xs text-amber-100/55">{appSettings.language === 'bn' ? 'এখনও স্কোর নেই। প্রথমে পালাও!' : 'No scores yet. Be the first to escape!'}</p>
+                  <p className="px-3 py-6 text-center text-xs text-amber-100/55">{appSettings.language === 'bn' ? 'এখনও স্কোর নেই। প্রথম স্কোর জমা দাও!' : 'No scores yet. Post the first run!'}</p>
                 ) : null}
               </div>
               <p className="text-center text-[10px] leading-relaxed text-amber-100/45">
-                Best score per nickname · Six-subject finishes only · No account required
+                {appSettings.language === 'bn' ? 'প্রতি ডাকনামের সেরা স্কোর · অসম্পূর্ণ রানও চলবে · অ্যাকাউন্ট লাগবে না' : 'Best score per nickname · Partial runs count · No account required'}
               </p>
             </div>
           </section>

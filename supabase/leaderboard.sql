@@ -4,16 +4,26 @@ create table if not exists public.leaderboard_entries (
   display_name text not null check (char_length(display_name) between 1 and 16),
   normalized_name text generated always as (lower(display_name)) stored unique,
   score integer not null check (score between 0 and 200000),
-  subjects smallint not null default 6 check (subjects = 6),
+  subjects smallint not null default 6,
   created_at timestamptz not null default now()
 );
+
+-- Upgrade existing installs while keeping this file safe to run again.
+alter table public.leaderboard_entries
+  drop constraint if exists leaderboard_entries_subjects_check;
+alter table public.leaderboard_entries
+  add constraint leaderboard_entries_subjects_check check (subjects between 1 and 6);
 
 alter table public.leaderboard_entries enable row level security;
 revoke all on public.leaderboard_entries from anon, authenticated;
 
-create or replace function public.submit_leaderboard_score(
+drop function if exists public.submit_leaderboard_score(text, integer);
+drop function if exists public.submit_leaderboard_score(text, integer, integer);
+
+create function public.submit_leaderboard_score(
   p_display_name text,
-  p_score integer
+  p_score integer,
+  p_subjects integer
 )
 returns table (
   id uuid,
@@ -31,7 +41,8 @@ declare
   current_entry public.leaderboard_entries%rowtype;
 begin
   clean_name := left(regexp_replace(trim(coalesce(p_display_name, '')), '[[:cntrl:]]', '', 'g'), 16);
-  if char_length(clean_name) < 1 or p_score is null or p_score < 0 or p_score > 200000 then
+  if char_length(clean_name) < 1 or p_score is null or p_score < 0 or p_score > 200000
+     or p_subjects is null or p_subjects < 1 or p_subjects > 6 then
     raise exception 'Invalid leaderboard entry';
   end if;
 
@@ -41,15 +52,15 @@ begin
     for update;
 
   if found then
-    if p_score > current_entry.score then
+    if p_score > current_entry.score or (p_score = current_entry.score and p_subjects > current_entry.subjects) then
       update public.leaderboard_entries
-        set display_name = clean_name, score = p_score, created_at = now()
+        set display_name = clean_name, score = p_score, subjects = p_subjects, created_at = now()
         where public.leaderboard_entries.id = current_entry.id
         returning * into current_entry;
     end if;
   else
-    insert into public.leaderboard_entries (display_name, score)
-      values (clean_name, p_score)
+    insert into public.leaderboard_entries (display_name, score, subjects)
+      values (clean_name, p_score, p_subjects)
       returning * into current_entry;
   end if;
 
@@ -58,8 +69,8 @@ begin
 end;
 $$;
 
-revoke all on function public.submit_leaderboard_score(text, integer) from public, anon, authenticated;
-grant execute on function public.submit_leaderboard_score(text, integer) to service_role;
+revoke all on function public.submit_leaderboard_score(text, integer, integer) from public, anon, authenticated;
+grant execute on function public.submit_leaderboard_score(text, integer, integer) to service_role;
 grant select on public.leaderboard_entries to service_role;
 
 -- Private feedback is visible only to the project owner through the Supabase dashboard.

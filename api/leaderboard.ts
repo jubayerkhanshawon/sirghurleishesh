@@ -79,18 +79,31 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       !Number.isInteger(score) ||
       (score as number) < 0 ||
       (score as number) > 200_000 ||
-      subjects !== 6
+      !Number.isInteger(subjects) ||
+      (subjects as number) < 1 ||
+      (subjects as number) > 6
     ) {
-      return res.status(400).json({ error: 'Enter a nickname and submit a completed six-subject run.' });
+      return res.status(400).json({ error: 'Enter a nickname and a valid score from a run that reached at least one subject.' });
     }
 
     const url = new URL('/rest/v1/rpc/submit_leaderboard_score', config.url);
-    const upstream = await fetch(url, {
+    let upstream = await fetch(url, {
       method: 'POST',
       headers,
-      body: JSON.stringify({ p_display_name: displayName, p_score: score }),
+      body: JSON.stringify({ p_display_name: displayName, p_score: score, p_subjects: subjects }),
       signal: AbortSignal.timeout(8_000),
     });
+    if (upstream.status === 404 && subjects === 6) {
+      // Keep full clears working until the one-time SQL migration adds p_subjects.
+      upstream = await fetch(url, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({ p_display_name: displayName, p_score: score }),
+        signal: AbortSignal.timeout(8_000),
+      });
+    } else if (upstream.status === 404) {
+      return res.status(503).json({ error: 'Partial-run scores need the leaderboard database update. Run supabase/leaderboard.sql once, then try again.' });
+    }
     if (!upstream.ok) throw new Error('Leaderboard submission failed.');
     const result = (await upstream.json()) as unknown;
     return res.status(200).json({ entry: Array.isArray(result) ? result[0] : result });
