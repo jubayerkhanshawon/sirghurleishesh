@@ -129,6 +129,7 @@ interface ClassroomCanvasProps {
   isTutorialOpen: boolean;
   onStatusChange: (snapshot: SnapshotStats) => void;
   onStatsTick: (bestProgress: number, fails: number) => void;
+  onFirstFrame: () => void;
   resetSignal: number;
   graphicsQuality: GraphicsQuality;
   onAutoDowngrade: () => void;
@@ -165,6 +166,7 @@ export function ClassroomCanvas({
   isTutorialOpen,
   onStatusChange,
   onStatsTick,
+  onFirstFrame,
   resetSignal,
   graphicsQuality,
   onAutoDowngrade,
@@ -204,6 +206,9 @@ export function ClassroomCanvas({
 
   const onStatusChangeRef = useRef(onStatusChange);
   onStatusChangeRef.current = onStatusChange;
+  const onFirstFrameRef = useRef(onFirstFrame);
+  onFirstFrameRef.current = onFirstFrame;
+  const hasReportedFirstFrameRef = useRef(false);
   const onStatsTickRef = useRef(onStatsTick);
   onStatsTickRef.current = onStatsTick;
 
@@ -1546,6 +1551,10 @@ export function ClassroomCanvas({
       }
 
       renderer.render(sceneRefs.scene, camera);
+      if (!hasReportedFirstFrameRef.current) {
+        hasReportedFirstFrameRef.current = true;
+        onFirstFrameRef.current();
+      }
 
       if (isSoftwareGl) {
         afterDraw(tick);
@@ -1556,6 +1565,10 @@ export function ClassroomCanvas({
 
     if (isSoftwareGl) {
       renderer.render(sceneRefs.scene, camera);
+      if (!hasReportedFirstFrameRef.current) {
+        hasReportedFirstFrameRef.current = true;
+        onFirstFrameRef.current();
+      }
       afterDraw(tick);
     } else {
       frameId = requestAnimationFrame(tick);

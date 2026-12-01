@@ -157,6 +157,10 @@ const getInitialGraphicsQuality = (): GraphicsQuality => {
 
 export default function App() {
   const initialStatus: GameStatus = hasAutostartParam() ? 'playing' : 'title';
+  const [loadingVisible, setLoadingVisible] = useState(true);
+  const [loadingExiting, setLoadingExiting] = useState(false);
+  const loadingStartedAtRef = useRef(Date.now());
+  const loadingDismissedRef = useRef(false);
   const [savedStats, setSavedStats] = useState<PersistentStats>(() =>
     loadPersistentStats()
   );
@@ -394,6 +398,17 @@ export default function App() {
     setDeferredInstallPrompt(null);
     if (choice.outcome === 'accepted') setInstallPromptOpen(false);
   }, [deferredInstallPrompt]);
+
+  const handleFirstSceneFrame = useCallback(() => {
+    if (loadingDismissedRef.current) return;
+    loadingDismissedRef.current = true;
+    const minimumSplashTime = 420;
+    const remaining = Math.max(0, minimumSplashTime - (Date.now() - loadingStartedAtRef.current));
+    window.setTimeout(() => {
+      setLoadingExiting(true);
+      window.setTimeout(() => setLoadingVisible(false), 380);
+    }, remaining);
+  }, []);
 
   useEffect(() => {
     audioRef.current.setVolume(appSettings.volume);
@@ -1305,6 +1320,7 @@ export default function App() {
         isTutorialOpen={showTutorial}
         onStatusChange={handleStatusChange}
         onStatsTick={handleStatsTick}
+        onFirstFrame={handleFirstSceneFrame}
         resetSignal={resetSignal}
         graphicsQuality={graphicsQuality}
         onAutoDowngrade={autoDowngradeGraphics}
@@ -1397,6 +1413,42 @@ export default function App() {
             </button>
           </div>
         </section>
+      )}
+
+      {loadingVisible && (
+        <div
+          role="status"
+          aria-live="polite"
+          aria-label={appSettings.language === 'bn' ? 'গেম লোড হচ্ছে' : 'Loading game'}
+          className={`fixed inset-0 z-[1000000] flex items-center justify-center bg-[#090b10] px-5 transition-opacity duration-[380ms] ${loadingExiting ? 'pointer-events-none opacity-0' : 'opacity-100'}`}
+        >
+          <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_50%_42%,rgba(13,105,73,0.24),transparent_58%)]" />
+          <div className="relative w-full max-w-sm text-center">
+            <div className="relative mx-auto mb-7 flex h-24 w-36 items-center justify-center rounded-lg border-[5px] border-[#79583b] bg-[#123b31] shadow-[0_14px_38px_rgba(0,0,0,0.48),0_0_36px_rgba(16,185,129,0.12)]">
+              <div className="absolute inset-2 rounded border border-emerald-100/20" />
+              <div className="relative flex flex-col items-center gap-2 text-emerald-100/90">
+                <span className="font-serif text-lg font-black tracking-[0.12em]">SIR?</span>
+                <span className="h-px w-16 -rotate-2 bg-amber-200/70" />
+              </div>
+              <div className="absolute -bottom-3 h-3 w-16 rounded-b bg-[#79583b]" />
+            </div>
+            <p className="text-[10px] font-black uppercase tracking-[0.32em] text-emerald-300/80">
+              {appSettings.language === 'bn' ? 'পরীক্ষার হল তৈরি হচ্ছে' : 'Exam Hall · Preparing'}
+            </p>
+            <h1 className="mt-2 text-3xl font-black tracking-tight text-amber-50 sm:text-4xl">
+              Sir Ghurlei Shesh!
+            </h1>
+            <p className="mx-auto mt-2 max-w-xs text-xs leading-relaxed text-amber-100/55">
+              {appSettings.language === 'bn' ? 'খাতা খোলো… স্যার এখনো ঘুমাচ্ছেন।' : 'Open your notebook… Sir is still asleep.'}
+            </p>
+            <div className="mx-auto mt-7 h-1.5 w-48 overflow-hidden rounded-full bg-white/10">
+              <div className="h-full w-2/5 animate-[loading-sweep_1.25s_ease-in-out_infinite] rounded-full bg-gradient-to-r from-emerald-400 via-emerald-200 to-amber-300" />
+            </div>
+            <p className="mt-3 text-[9px] font-bold uppercase tracking-[0.24em] text-white/30">
+              {appSettings.language === 'bn' ? 'ডেস্ক গুছানো হচ্ছে…' : 'Setting up the desks…'}
+            </p>
+          </div>
+        </div>
       )}
 
       {/* Crimson Screen Flash Overlay (mutated directly by 60fps loop) */}
