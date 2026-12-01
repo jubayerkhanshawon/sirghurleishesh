@@ -474,11 +474,28 @@ export default function App() {
   useEffect(() => {
     if (uiStatus !== 'title') return;
     let active = true;
-    void fetchGameApi('/api/notice')
-      .then((response) => response.ok ? response.json() as Promise<{notice?: PublicGameNotice | null}> : null)
-      .then((result) => { if (active) setGameNotice(result?.notice?.active ? result.notice : null); })
-      .catch(() => undefined);
-    return () => { active = false; };
+    let latestRequest = 0;
+    let lastRequestAt = 0;
+    const loadNotice = () => {
+      if (!active || document.visibilityState === 'hidden' || Date.now() - lastRequestAt < 1_000) return;
+      lastRequestAt = Date.now();
+      const requestId = ++latestRequest;
+      void fetchGameApi('/api/notice')
+        .then((response) => response.ok ? response.json() as Promise<{notice?: PublicGameNotice | null}> : null)
+        .then((result) => {
+          if (active && requestId === latestRequest) setGameNotice(result?.notice?.active ? result.notice : null);
+        })
+        .catch(() => undefined);
+    };
+    const onVisible = () => loadNotice();
+    loadNotice();
+    window.addEventListener('focus', onVisible);
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      active = false;
+      window.removeEventListener('focus', onVisible);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, [uiStatus]);
 
   useEffect(() => {

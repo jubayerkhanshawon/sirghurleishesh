@@ -30,7 +30,7 @@ export default async function handler(req: NoticeRequest, res: NoticeResponse) {
     });
     if (!response.ok) return res.status(200).json({notice: null});
     const rows = await response.json() as unknown;
-    const notice = Array.isArray(rows) ? rows[0] : null;
+    const notice = Array.isArray(rows) ? rows[0] ?? null : null;
     return res.status(200).json({notice});
   } catch {
     return res.status(200).json({notice: null});

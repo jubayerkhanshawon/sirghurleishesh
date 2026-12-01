@@ -76,15 +76,34 @@ export default function AdminPanel() {
 
   const saveNotice = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
+    if (!title.trim() || !message.trim()) return;
     setBusy(true);
     setError('');
     setToast('');
     try {
-      await apiRequest('/api/admin', {method: 'PATCH', body: JSON.stringify({title, message, active: noticeActive})});
-      setToast('Notice board updated.');
+      await apiRequest('/api/admin', {method: 'PATCH', body: JSON.stringify({title, message, active: true})});
+      setNoticeActive(true);
+      const publicResult = await apiRequest<{notice: AdminNotice | null}>('/api/notice');
+      if (!publicResult.notice?.active) throw new Error('Saved, but the public notice could not be verified. Try Refresh.');
+      setToast('Notice published on the game home screen.');
       await loadDashboard();
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Could not save notice.');
+      setBusy(false);
+    }
+  };
+
+  const hideNotice = async () => {
+    setBusy(true);
+    setError('');
+    setToast('');
+    try {
+      await apiRequest('/api/admin', {method: 'PATCH', body: JSON.stringify({title, message, active: false})});
+      setNoticeActive(false);
+      setToast('Notice hidden from the game home screen.');
+      await loadDashboard();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Could not hide notice.');
       setBusy(false);
     }
   };
@@ -197,8 +216,11 @@ export default function AdminPanel() {
             <input id="notice-title" maxLength={90} value={title} onChange={(event) => setTitle(event.target.value)} className="mt-1 w-full rounded-lg border border-emerald-100/10 bg-black/30 px-3 py-2 text-sm outline-none focus:border-emerald-300/60" />
             <label htmlFor="notice-message" className="mt-2 block text-[11px] font-bold text-emerald-50/55">Message · max 500</label>
             <textarea id="notice-message" maxLength={500} rows={3} value={message} onChange={(event) => setMessage(event.target.value)} className="mt-1 w-full resize-y rounded-lg border border-emerald-100/10 bg-black/30 p-2.5 text-sm leading-relaxed outline-none focus:border-emerald-300/60" />
-            <label className="mt-2 flex min-h-8 cursor-pointer items-center gap-2 text-[11px] font-bold text-emerald-50/75"><input type="checkbox" checked={noticeActive} onChange={(event) => setNoticeActive(event.target.checked)} className="h-4 w-4 accent-emerald-400" /> Show on game home screen</label>
-            <button disabled={busy || (noticeActive && (!title.trim() || !message.trim()))} className="mt-2 inline-flex min-h-9 w-full items-center justify-center gap-2 rounded-lg bg-emerald-300 px-4 text-xs font-black text-[#07110c] disabled:opacity-50"><Save className="h-4 w-4" /> Save notice</button>
+            <p className="mt-2 text-[10px] text-emerald-50/45">Publishing shows this message on the game home screen.</p>
+            <div className="mt-2 flex gap-2">
+              <button disabled={busy || !title.trim() || !message.trim()} className="inline-flex min-h-9 flex-1 items-center justify-center gap-2 rounded-lg bg-emerald-300 px-3 text-xs font-black text-[#07110c] disabled:opacity-50"><Save className="h-4 w-4" /> Publish notice</button>
+              {noticeActive && <button type="button" onClick={() => void hideNotice()} disabled={busy} className="min-h-9 rounded-lg border border-emerald-100/15 px-3 text-xs font-bold text-emerald-50/70 hover:bg-emerald-300/5 disabled:opacity-50">Hide</button>}
+            </div>
           </form>
         </section>
         <p className="mt-4 text-center text-[10px] text-emerald-50/25">Admin access is server-authorized. Never share the password or service-role key.</p>
