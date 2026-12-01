@@ -1,5 +1,6 @@
 import {FormEvent, useCallback, useEffect, useState} from 'react';
 import {ArrowLeft, Bell, LogOut, RefreshCw, Save, ShieldCheck, Users} from 'lucide-react';
+import {fetchGameApi} from '../game/apiRequest';
 
 type DailyCount = {day: string; players: number};
 type AdminNotice = {title: string; message: string; active: boolean; updated_at?: string};
@@ -11,7 +12,7 @@ type Dashboard = {
 };
 
 async function apiRequest<T>(url: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(url, {...init, credentials: 'same-origin', headers: {'Content-Type': 'application/json', ...init?.headers}});
+  const response = await fetchGameApi(url, {...init, credentials: 'same-origin', headers: {'Content-Type': 'application/json', ...init?.headers}});
   const result = await response.json().catch(() => ({})) as T & {error?: string};
   if (!response.ok) throw new Error(result.error || `Request failed (${response.status}).`);
   return result;

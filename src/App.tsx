@@ -77,6 +77,7 @@ import {
   sanitizeStudentName,
 } from './game/studentNames';
 import type { IntroLanguage } from './game/introAndEscape';
+import { fetchGameApi } from './game/apiRequest';
 import {
   GRAPHICS_QUALITY_STORAGE_KEY,
   GraphicsQuality,
@@ -473,7 +474,7 @@ export default function App() {
   useEffect(() => {
     if (uiStatus !== 'title') return;
     let active = true;
-    void fetch('/api/notice', {cache: 'no-store'})
+    void fetchGameApi('/api/notice')
       .then((response) => response.ok ? response.json() as Promise<{notice?: PublicGameNotice | null}> : null)
       .then((result) => { if (active) setGameNotice(result?.notice?.active ? result.notice : null); })
       .catch(() => undefined);
@@ -485,7 +486,7 @@ export default function App() {
     let isCurrent = true;
     setLeaderboardLoading(true);
     setLeaderboardError('');
-    fetch('/api/leaderboard')
+    fetchGameApi('/api/leaderboard')
       .then(async (response) => {
         const data = (await response.json()) as LeaderboardResponse;
         if (!response.ok) throw new Error(data.error || 'Leaderboard is unavailable right now.');
@@ -996,11 +997,11 @@ export default function App() {
     setLeaderboardMessage('');
     setLeaderboardError('');
     try {
-      const response = await fetch('/api/leaderboard', {
+      const response = await fetchGameApi('/api/leaderboard', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ displayName, score: leaderboardPendingScore, subjects: TOTAL_SUBJECTS }),
-      });
+      }, {retryIdempotentWrite: true});
       const data = (await response.json()) as LeaderboardResponse;
       if (!response.ok) throw new Error(data.error || 'Score could not be submitted.');
       setLeaderboardMessage('Score saved! This nickname keeps its best score.');
@@ -1021,7 +1022,7 @@ export default function App() {
     setFeedbackMessage('');
     setFeedbackError('');
     try {
-      const response = await fetch('/api/feedback', {
+      const response = await fetchGameApi('/api/feedback', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ category: feedbackType, message }),
