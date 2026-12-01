@@ -1,3 +1,5 @@
+import {fetchWithRetry} from './_shared/fetchWithRetry';
+
 type NoticeRequest = { method?: string };
 type NoticeResponse = {
   status: (code: number) => NoticeResponse;
@@ -24,9 +26,8 @@ export default async function handler(req: NoticeRequest, res: NoticeResponse) {
     url.searchParams.set('id', 'eq.1');
     url.searchParams.set('active', 'eq.true');
     url.searchParams.set('limit', '1');
-    const response = await fetch(url, {
+    const response = await fetchWithRetry(url, {
       headers: {apikey: key, Authorization: `Bearer ${key}`},
-      signal: AbortSignal.timeout(5_000),
     });
     if (!response.ok) return res.status(200).json({notice: null});
     const rows = await response.json() as unknown;
