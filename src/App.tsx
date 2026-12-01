@@ -21,6 +21,7 @@ import {
   MessageSquareText,
   Share2,
   MoreHorizontal,
+  Bell,
 } from 'lucide-react';
 import {
   ClassroomCanvas,
@@ -124,6 +125,13 @@ interface LeaderboardResponse {
   entries?: LeaderboardEntry[];
   entry?: LeaderboardEntry;
   error?: string;
+}
+
+interface PublicGameNotice {
+  title: string;
+  message: string;
+  active: boolean;
+  updated_at?: string;
 }
 
 interface BeforeInstallPromptEvent extends Event {
@@ -266,6 +274,7 @@ export default function App() {
   const [feedbackError, setFeedbackError] = useState('');
   const [feedbackSending, setFeedbackSending] = useState(false);
   const [shareMessage, setShareMessage] = useState('');
+  const [gameNotice, setGameNotice] = useState<PublicGameNotice | null>(null);
   const [showBrainWarning, setShowBrainWarning] = useState(false);
   const [leaderboardOpen, setLeaderboardOpen] = useState(false);
   const [leaderboardEntries, setLeaderboardEntries] = useState<LeaderboardEntry[]>([]);
@@ -442,6 +451,34 @@ export default function App() {
       window.removeEventListener('offline', syncConnection);
     };
   }, []);
+
+  useEffect(() => {
+    try {
+      let visitorId = localStorage.getItem('sirghurleishesh.daily-player-id.v1');
+      if (!visitorId || !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(visitorId)) {
+        visitorId = crypto.randomUUID();
+        localStorage.setItem('sirghurleishesh.daily-player-id.v1', visitorId);
+      }
+      void fetch('/api/analytics', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({visitorId}),
+        keepalive: true,
+      }).catch(() => undefined);
+    } catch {
+      // Metrics are optional; the game remains playable if storage is blocked.
+    }
+  }, []);
+
+  useEffect(() => {
+    if (uiStatus !== 'title') return;
+    let active = true;
+    void fetch('/api/notice', {cache: 'no-store'})
+      .then((response) => response.ok ? response.json() as Promise<{notice?: PublicGameNotice | null}> : null)
+      .then((result) => { if (active) setGameNotice(result?.notice?.active ? result.notice : null); })
+      .catch(() => undefined);
+    return () => { active = false; };
+  }, [uiStatus]);
 
   useEffect(() => {
     if (!leaderboardOpen) return;
@@ -2272,6 +2309,14 @@ export default function App() {
             <p className="text-sm sm:text-base text-amber-100/85 max-w-xl mb-4 leading-relaxed drop-shadow-[0_2px_6px_rgba(0,0,0,0.95)]">
               {t('introDescription')}
             </p>
+
+            {gameNotice && (
+              <aside role="status" className="mb-4 max-w-xl rounded-xl border border-sky-300/25 bg-[#101a24]/90 px-3.5 py-3 shadow-lg shadow-black/20">
+                <div className="flex items-center gap-2 text-[10px] font-black uppercase tracking-[0.16em] text-sky-200/85"><Bell className="h-3.5 w-3.5" /> {appSettings.language === 'bn' ? 'নোটিশ বোর্ড' : 'Notice Board'}</div>
+                <h2 className="mt-1 text-sm font-black text-amber-100">{gameNotice.title}</h2>
+                <p className="mt-1 whitespace-pre-wrap break-words text-xs leading-relaxed text-white/75">{gameNotice.message}</p>
+              </aside>
+            )}
 
             {/* Required Player Nameplate Input */}
             <div className="mb-4 max-w-md">
