@@ -77,7 +77,7 @@ import {
   sanitizeStudentName,
 } from './game/studentNames';
 import type { IntroLanguage } from './game/introAndEscape';
-import { fetchGameApi } from './game/apiRequest';
+import { fetchGameApi, readGameApiJson } from './game/apiRequest';
 import {
   GRAPHICS_QUALITY_STORAGE_KEY,
   GraphicsQuality,
@@ -508,7 +508,7 @@ export default function App() {
       lastRequestAt = Date.now();
       const requestId = ++latestRequest;
       void fetchGameApi('/api/notice')
-        .then((response) => response.ok ? response.json() as Promise<{notice?: PublicGameNotice | null}> : null)
+        .then((response) => response.ok ? readGameApiJson<{notice?: PublicGameNotice | null}>(response) : null)
         .then((result) => {
           if (active && requestId === latestRequest) setGameNotice(result?.notice?.active ? result.notice : null);
         })
@@ -532,7 +532,7 @@ export default function App() {
     setLeaderboardError('');
     fetchGameApi('/api/leaderboard')
       .then(async (response) => {
-        const data = (await response.json()) as LeaderboardResponse;
+        const data = await readGameApiJson<LeaderboardResponse>(response);
         if (!response.ok) throw new Error(data.error || 'Leaderboard is unavailable right now.');
         if (isCurrent) setLeaderboardEntries(Array.isArray(data.entries) ? data.entries : []);
       })
@@ -810,7 +810,7 @@ export default function App() {
           headers: {'Content-Type': 'application/json'},
           body: JSON.stringify({displayName: next.displayName, score: next.score, subjects: next.subjects}),
         }, {retryIdempotentWrite: true});
-        const data = await response.json() as LeaderboardResponse;
+        const data = await readGameApiJson<LeaderboardResponse>(response);
         if (!response.ok) throw new Error(data.error || 'Automatic score save failed.');
         writePendingLeaderboardRuns(readPendingLeaderboardRuns().filter((entry) => entry.key !== next.key));
         setLeaderboardError('');
@@ -1108,7 +1108,7 @@ export default function App() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ category: feedbackType, message }),
       });
-      const data = (await response.json()) as { error?: string };
+      const data = await readGameApiJson<{ error?: string }>(response);
       if (!response.ok) throw new Error(data.error || 'Feedback could not be sent.');
       setFeedbackMessage(t('feedbackThanks'));
       setFeedbackText('');

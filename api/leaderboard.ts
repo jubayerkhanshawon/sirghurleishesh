@@ -1,4 +1,4 @@
-import {fetchWithRetry} from './_shared/fetchWithRetry';
+import {fetchWithRetry} from '../server/fetchWithRetry';
 
 type ApiRequest = {
   method?: string;

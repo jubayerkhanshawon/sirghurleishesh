@@ -1,5 +1,5 @@
 import {createHmac, timingSafeEqual} from 'node:crypto';
-import {fetchWithRetry} from './_shared/fetchWithRetry';
+import {fetchWithRetry} from '../server/fetchWithRetry';
 
 const COOKIE_NAME = '__Host-sgs_admin';
 const SESSION_SECONDS = 8 * 60 * 60;

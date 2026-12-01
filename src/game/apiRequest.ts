@@ -5,6 +5,18 @@ export interface ApiRetryOptions {
   retryDelayMs?: number;
 }
 
+export async function readGameApiJson<T>(response: Response): Promise<T> {
+  const body = await response.text();
+  try {
+    return JSON.parse(body) as T;
+  } catch {
+    if (!response.ok) {
+      throw new Error(`Game service is temporarily unavailable (HTTP ${response.status}). Please try again.`);
+    }
+    throw new Error('Game service returned an invalid response. Please try again.');
+  }
+}
+
 const RETRYABLE_STATUS_CODES = new Set([408, 429, 500, 502, 503, 504]);
 
 function wait(ms: number): Promise<void> {
