@@ -1,4 +1,4 @@
-import {FormEvent, useCallback, useEffect, useState} from 'react';
+import {FormEvent, useCallback, useEffect, useMemo, useState} from 'react';
 import {ArrowLeft, Bell, LogOut, RefreshCw, Save, ShieldCheck, Users} from 'lucide-react';
 import {fetchGameApi} from '../game/apiRequest';
 
@@ -102,8 +102,21 @@ export default function AdminPanel() {
     }
   };
 
-  const maxPlayers = Math.max(1, ...(dashboard?.summary.dailyPlayers.map((row) => row.players) ?? []));
-  const page = 'min-h-screen bg-[#090d12] text-[#f5efe6]';
+  const dailySeries = useMemo(() => {
+    const byDay = new Map((dashboard?.summary.dailyPlayers ?? []).map((row) => [row.day, row.players]));
+    const today = new Date();
+    const days: DailyCount[] = [];
+    for (let offset = 29; offset >= 0; offset--) {
+      const date = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - offset));
+      const day = date.toISOString().slice(0, 10);
+      days.push({day, players: byDay.get(day) ?? 0});
+    }
+    return days;
+  }, [dashboard?.summary.dailyPlayers]);
+  const peakPlayers = Math.max(0, ...dailySeries.map((row) => row.players));
+  const maxPlayers = Math.max(1, peakPlayers);
+  const totalPlayers = dailySeries.reduce((total, row) => total + row.players, 0);
+  const page = 'min-h-screen bg-[#070b0a] text-[#ecfdf5]';
 
   if (checking) return <main className={`${page} grid place-items-center`}><p className="text-sm text-emerald-200">Securing admin session…</p></main>;
 
@@ -124,63 +137,71 @@ export default function AdminPanel() {
   );
 
   return (
-    <main className={`${page} px-4 py-6 sm:px-8 sm:py-10`}>
-      <div className="mx-auto max-w-6xl">
-        <header className="mb-8 flex flex-wrap items-center justify-between gap-3">
+    <main className={`${page} px-3 py-4 sm:px-6 sm:py-6`}>
+      <div className="mx-auto max-w-7xl">
+        <header className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-emerald-400/15 bg-[#0d1411] px-4 py-3 sm:px-5">
           <div>
-            <a href="/" className="mb-2 inline-flex items-center gap-1 text-xs font-bold text-amber-100/55 hover:text-amber-100"><ArrowLeft className="h-3.5 w-3.5" /> Game</a>
-            <h1 className="text-2xl font-black sm:text-3xl">Sir Ghurlei Shesh! <span className="text-emerald-300">Admin</span></h1>
-            <p className="mt-1 text-xs text-white/45">Anonymous daily browser activity, game stats, feedback, and notice controls.</p>
+            <a href="/" className="mb-1 inline-flex items-center gap-1 text-[11px] font-bold text-emerald-200/60 hover:text-emerald-100"><ArrowLeft className="h-3.5 w-3.5" /> Game</a>
+            <h1 className="text-xl font-black sm:text-2xl">Sir Ghurlei Shesh! <span className="text-emerald-300">Admin</span></h1>
+            <p className="mt-0.5 text-[11px] text-emerald-50/40">Players · scores · feedback · notice</p>
           </div>
           <div className="flex gap-2">
-            <button type="button" onClick={() => void loadDashboard()} disabled={busy} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-white/10 px-3 text-xs font-bold hover:bg-white/5"><RefreshCw className={`h-3.5 w-3.5 ${busy ? 'animate-spin' : ''}`} /> Refresh</button>
-            <button type="button" onClick={() => void logout()} disabled={busy} className="inline-flex min-h-10 items-center gap-2 rounded-lg border border-white/10 px-3 text-xs font-bold text-red-200 hover:bg-red-500/10"><LogOut className="h-3.5 w-3.5" /> Sign out</button>
+            <button type="button" onClick={() => void loadDashboard()} disabled={busy} className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-emerald-300/15 bg-emerald-300/5 px-3 text-xs font-bold text-emerald-50/80 hover:bg-emerald-300/10"><RefreshCw className={`h-3.5 w-3.5 ${busy ? 'animate-spin' : ''}`} /> Refresh</button>
+            <button type="button" onClick={() => void logout()} disabled={busy} className="inline-flex min-h-9 items-center gap-2 rounded-lg border border-emerald-300/15 px-3 text-xs font-bold text-emerald-100/60 hover:bg-emerald-300/5"><LogOut className="h-3.5 w-3.5" /> Sign out</button>
           </div>
         </header>
 
         {error && <p role="alert" className="mb-5 rounded-xl border border-red-400/20 bg-red-500/10 p-3 text-sm text-red-200">{error}</p>}
         {toast && <p role="status" className="mb-5 rounded-xl border border-emerald-300/20 bg-emerald-400/10 p-3 text-sm text-emerald-200">{toast}</p>}
 
-        <section className="mb-6 grid gap-3 sm:grid-cols-3">
+        <section className="mb-4 grid grid-cols-3 gap-2 sm:gap-3">
           {[
             {label: 'Players today', value: dashboard?.summary.dailyPlayers.find((row) => row.day === new Date().toISOString().slice(0, 10))?.players ?? 0, icon: <Users className="h-4 w-4" />},
             {label: 'Leaderboard entries', value: dashboard?.summary.leaderboardEntries ?? 0, icon: <ShieldCheck className="h-4 w-4" />},
             {label: 'Feedback received', value: dashboard?.summary.feedbackMessages ?? 0, icon: <Bell className="h-4 w-4" />},
-          ].map((metric) => <article key={metric.label} className="rounded-xl border border-white/10 bg-[#121820] p-4"><div className="flex items-center justify-between text-xs font-bold text-white/50"><span>{metric.label}</span><span className="text-emerald-300">{metric.icon}</span></div><p className="mt-2 text-3xl font-black tabular-nums">{metric.value.toLocaleString()}</p></article>)}
+          ].map((metric) => <article key={metric.label} className="rounded-xl border border-emerald-300/12 bg-[#0d1411] p-3 sm:p-4"><div className="flex items-center justify-between gap-1 text-[10px] font-bold leading-tight text-emerald-50/50 sm:text-xs"><span>{metric.label}</span><span className="hidden text-emerald-300 sm:inline">{metric.icon}</span></div><p className="mt-1.5 text-xl font-black tabular-nums text-emerald-100 sm:text-2xl">{metric.value.toLocaleString()}</p></article>)}
         </section>
 
-        <section className="mb-6 grid gap-5 lg:grid-cols-[1.15fr_0.85fr]">
-          <article className="rounded-xl border border-white/10 bg-[#121820] p-4 sm:p-5">
-            <h2 className="text-lg font-black">Daily players · last 30 days</h2>
-            <p className="mb-5 mt-1 text-xs text-white/40">Unique browser IDs per UTC date; this is an estimate, not verified human accounts.</p>
-            <div className="flex h-40 items-end gap-1.5 overflow-x-auto pb-1">
-              {(dashboard?.summary.dailyPlayers ?? []).slice().reverse().map((row) => <div key={row.day} title={`${dateLabel(row.day)} · ${row.players} browsers`} className="flex h-full min-w-3 flex-1 flex-col items-center justify-end gap-1"><span className="text-[9px] tabular-nums text-emerald-100/55">{row.players}</span><div className="w-full min-w-2 rounded-t bg-gradient-to-t from-emerald-700 to-emerald-300" style={{height: `${Math.max(3, row.players / maxPlayers * 100)}%`}} /></div>)}
+        <section className="mb-4 grid gap-3 lg:grid-cols-2">
+          <article className="order-2 rounded-xl border border-emerald-300/15 bg-[#0d1411] p-3 sm:p-4 lg:order-1">
+            <div className="mb-2 flex items-start justify-between gap-3">
+              <div><h2 className="text-sm font-black sm:text-base">Daily players · 30 days</h2><p className="mt-0.5 text-[10px] text-emerald-50/40">Unique browsers · UTC</p></div>
+              <div className="shrink-0 text-right"><p className="text-xs font-bold text-emerald-200">Peak {peakPlayers.toLocaleString()}</p><p className="text-[10px] text-emerald-50/40">Total {totalPlayers.toLocaleString()}</p></div>
             </div>
-            <div className="mt-2 flex justify-between text-[10px] text-white/35"><span>{dashboard?.summary.dailyPlayers.length ? dateLabel(dashboard.summary.dailyPlayers.at(-1)!.day) : 'No data yet'}</span><span>UTC</span><span>{dashboard?.summary.dailyPlayers.length ? dateLabel(dashboard.summary.dailyPlayers[0].day) : ''}</span></div>
+            <div role="img" aria-label="Daily unique players over the last 30 days" className="relative h-28 overflow-hidden rounded-lg bg-black/25 px-1.5 pb-1 pt-2 sm:h-32">
+              <div className="pointer-events-none absolute inset-x-2 inset-y-2 flex flex-col justify-between" aria-hidden="true"><span className="border-t border-emerald-100/[0.07]" /><span className="border-t border-emerald-100/[0.07]" /><span className="border-t border-emerald-100/[0.07]" /><span className="border-t border-emerald-100/[0.1]" /></div>
+              <div className="relative z-10 flex h-full items-end gap-[3px]">
+                {dailySeries.map((row) => <div key={row.day} title={`${dateLabel(row.day)} · ${row.players} players`} className="flex h-full min-w-0 flex-1 items-end">
+                  <div className={`w-full rounded-t-[3px] transition-[height] ${row.players ? 'bg-gradient-to-t from-emerald-700 to-emerald-300' : 'bg-emerald-300/10'}`} style={{height: row.players ? `${Math.max(8, row.players / maxPlayers * 100)}%` : '3px'}} />
+                </div>)}
+              </div>
+            </div>
+            <div className="mt-1.5 flex justify-between text-[9px] text-emerald-50/40"><span>{dateLabel(dailySeries[0].day)}</span><span>30 days</span><span>{dateLabel(dailySeries.at(-1)!.day)}</span></div>
           </article>
 
-          <form onSubmit={saveNotice} className="rounded-xl border border-amber-300/15 bg-[#121820] p-4 sm:p-5">
-            <div className="mb-4 flex items-center gap-2"><Bell className="h-4 w-4 text-amber-300" /><h2 className="text-lg font-black">Game notice board</h2></div>
-            <label htmlFor="notice-title" className="text-xs font-bold text-white/55">Notice title · max 90</label>
-            <input id="notice-title" maxLength={90} value={title} onChange={(event) => setTitle(event.target.value)} className="mt-1.5 min-h-10 w-full rounded-lg border border-white/10 bg-black/20 px-3 text-sm outline-none focus:border-amber-300/60" />
-            <label htmlFor="notice-message" className="mt-3 block text-xs font-bold text-white/55">Message · max 500</label>
-            <textarea id="notice-message" maxLength={500} rows={4} value={message} onChange={(event) => setMessage(event.target.value)} className="mt-1.5 w-full resize-y rounded-lg border border-white/10 bg-black/20 p-3 text-sm leading-relaxed outline-none focus:border-amber-300/60" />
-            <label className="mt-3 flex min-h-10 cursor-pointer items-center gap-2 text-xs font-bold text-white/75"><input type="checkbox" checked={noticeActive} onChange={(event) => setNoticeActive(event.target.checked)} className="h-4 w-4 accent-emerald-400" /> Show on game home screen</label>
-            <button disabled={busy || (noticeActive && (!title.trim() || !message.trim()))} className="mt-3 inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg bg-amber-300 px-4 text-sm font-black text-[#191106] disabled:opacity-50"><Save className="h-4 w-4" /> Save notice</button>
+          <article className="order-1 overflow-hidden rounded-xl border border-emerald-300/15 bg-[#0d1411] lg:order-2">
+            <div className="flex items-center justify-between border-b border-emerald-100/10 px-3 py-2.5 sm:px-4"><div><h2 className="text-sm font-black sm:text-base">Recent feedback</h2><p className="mt-0.5 text-[10px] text-emerald-50/40">Latest 20 messages</p></div><Bell className="h-4 w-4 text-emerald-300" /></div>
+            <div className="max-h-48 divide-y divide-emerald-100/[0.06] overflow-auto sm:max-h-56">{dashboard?.feedback.length ? dashboard.feedback.map((item) => <div key={item.id} className="px-3 py-2 sm:px-4"><div className="flex justify-between gap-2 text-[9px] font-bold uppercase tracking-wider text-emerald-200/65"><span>{item.category}</span><time>{new Date(item.created_at).toLocaleDateString()}</time></div><p className="mt-0.5 whitespace-pre-wrap break-words text-xs leading-relaxed text-white/75">{item.message}</p></div>) : <p className="p-3 text-xs text-emerald-50/40">No feedback yet.</p>}</div>
+          </article>
+        </section>
+
+        <section className="grid gap-3 lg:grid-cols-2">
+          <article className="overflow-hidden rounded-xl border border-emerald-300/15 bg-[#0d1411]">
+            <div className="border-b border-emerald-100/10 px-3 py-2.5 sm:px-4"><h2 className="text-sm font-black sm:text-base">Recent leaderboard</h2><p className="mt-0.5 text-[10px] text-emerald-50/40">Latest 20 submissions</p></div>
+            <div className="max-h-56 divide-y divide-emerald-100/[0.06] overflow-auto">{dashboard?.leaderboard.length ? dashboard.leaderboard.map((entry, index) => <div key={`${entry.display_name}-${entry.created_at}-${index}`} className="flex items-center justify-between gap-3 px-3 py-2.5 text-xs sm:px-4"><span className="truncate font-bold">{entry.display_name}</span><span className="shrink-0 tabular-nums text-emerald-200">{entry.score.toLocaleString()} pts · {entry.subjects}/6</span></div>) : <p className="p-3 text-xs text-emerald-50/40">No entries yet.</p>}</div>
+          </article>
+
+          <form onSubmit={saveNotice} className="rounded-xl border border-emerald-300/15 bg-[#0d1411] p-3 sm:p-4">
+            <div className="mb-3 flex items-center gap-2"><Bell className="h-4 w-4 text-emerald-300" /><h2 className="text-sm font-black sm:text-base">Game notice board</h2></div>
+            <label htmlFor="notice-title" className="text-[11px] font-bold text-emerald-50/55">Notice title · max 90</label>
+            <input id="notice-title" maxLength={90} value={title} onChange={(event) => setTitle(event.target.value)} className="mt-1 w-full rounded-lg border border-emerald-100/10 bg-black/30 px-3 py-2 text-sm outline-none focus:border-emerald-300/60" />
+            <label htmlFor="notice-message" className="mt-2 block text-[11px] font-bold text-emerald-50/55">Message · max 500</label>
+            <textarea id="notice-message" maxLength={500} rows={3} value={message} onChange={(event) => setMessage(event.target.value)} className="mt-1 w-full resize-y rounded-lg border border-emerald-100/10 bg-black/30 p-2.5 text-sm leading-relaxed outline-none focus:border-emerald-300/60" />
+            <label className="mt-2 flex min-h-8 cursor-pointer items-center gap-2 text-[11px] font-bold text-emerald-50/75"><input type="checkbox" checked={noticeActive} onChange={(event) => setNoticeActive(event.target.checked)} className="h-4 w-4 accent-emerald-400" /> Show on game home screen</label>
+            <button disabled={busy || (noticeActive && (!title.trim() || !message.trim()))} className="mt-2 inline-flex min-h-9 w-full items-center justify-center gap-2 rounded-lg bg-emerald-300 px-4 text-xs font-black text-[#07110c] disabled:opacity-50"><Save className="h-4 w-4" /> Save notice</button>
           </form>
         </section>
-
-        <section className="grid gap-5 lg:grid-cols-2">
-          <article className="overflow-hidden rounded-xl border border-white/10 bg-[#121820]">
-            <div className="border-b border-white/10 p-4"><h2 className="font-black">Recent leaderboard</h2><p className="mt-1 text-[11px] text-white/40">Latest 20 submissions</p></div>
-            <div className="max-h-80 overflow-auto divide-y divide-white/5">{dashboard?.leaderboard.length ? dashboard.leaderboard.map((entry, index) => <div key={`${entry.display_name}-${entry.created_at}-${index}`} className="flex items-center justify-between gap-3 px-4 py-3 text-xs"><span className="truncate font-bold">{entry.display_name}</span><span className="shrink-0 tabular-nums text-amber-200">{entry.score.toLocaleString()} pts · {entry.subjects}/6</span></div>) : <p className="p-4 text-xs text-white/40">No entries yet.</p>}</div>
-          </article>
-          <article className="overflow-hidden rounded-xl border border-white/10 bg-[#121820]">
-            <div className="border-b border-white/10 p-4"><h2 className="font-black">Recent feedback</h2><p className="mt-1 text-[11px] text-white/40">Latest 20 messages · treat all text as untrusted player input</p></div>
-            <div className="max-h-80 overflow-auto divide-y divide-white/5">{dashboard?.feedback.length ? dashboard.feedback.map((item) => <div key={item.id} className="px-4 py-3"><div className="flex justify-between gap-2 text-[10px] font-bold uppercase tracking-wider text-emerald-200/70"><span>{item.category}</span><time>{new Date(item.created_at).toLocaleDateString()}</time></div><p className="mt-1 whitespace-pre-wrap break-words text-xs leading-relaxed text-white/75">{item.message}</p></div>) : <p className="p-4 text-xs text-white/40">No feedback yet.</p>}</div>
-          </article>
-        </section>
-        <p className="mt-6 text-center text-[10px] text-white/25">Admin access is server-authorized. Never share the password or service-role key.</p>
+        <p className="mt-4 text-center text-[10px] text-emerald-50/25">Admin access is server-authorized. Never share the password or service-role key.</p>
       </div>
     </main>
   );
