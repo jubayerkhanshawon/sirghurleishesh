@@ -85,7 +85,8 @@ function setClassmatePartTransform(
   rotationY: number,
   offsetX: number,
   offsetY: number,
-  offsetZ: number
+  offsetZ: number,
+  rotationX = 0
 ): void {
   const cosY = Math.cos(rotationY);
   const sinY = Math.sin(rotationY);
@@ -94,7 +95,7 @@ function setClassmatePartTransform(
     rootY + offsetY,
     rootZ - offsetX * sinY + offsetZ * cosY
   );
-  dummy.rotation.set(0, rotationY, 0);
+  dummy.rotation.set(rotationX, rotationY, 0);
   dummy.scale.set(1, 1, 1);
   dummy.updateMatrix();
   mesh.setMatrixAt(instance, dummy.matrix);
@@ -153,7 +154,7 @@ export interface ClassroomSceneRefs {
   corridorGlowMat: THREE.MeshStandardMaterial;
   fog: THREE.FogExp2;
   updateStudentNames: (playerName: string, rerollClassmates?: boolean) => void;
-  updateClassmateInstances: (index: number, x: number, y: number, z: number, rotationY: number) => void;
+  updateClassmateInstances: (index: number, x: number, y: number, z: number, rotationY: number, walkPhase?: number, isWalking?: boolean) => void;
   setGraphicsQuality: (quality: GraphicsQuality) => void;
   setTheme: (theme: ClassroomTheme) => void;
   dispose: () => void;
@@ -2663,15 +2664,17 @@ export function buildClassroomScene(
   const jubayerNotebookTarget = new THREE.Vector3(-0.78, 0.795, 0.62);
   let jubayerRig: JubayerRig | null = null;
   const studentBodyDummy = new THREE.Object3D();
-  const updateClassmateInstances = (index: number, x: number, y: number, z: number, rotationY: number) => {
+  const updateClassmateInstances = (index: number, x: number, y: number, z: number, rotationY: number, walkPhase = 0, isWalking = false) => {
     if (index < 0 || index >= nonTopperCount) return;
     for (let side = 0; side < 2; side++) {
       const sideX = side === 0 ? -0.12 : 0.12;
       const instance = index * 2 + side;
-      setClassmatePartTransform(studentThighsInst, instance, studentBodyDummy, x, y, z, rotationY, sideX, 0.48, -0.22);
-      setClassmatePartTransform(studentKneesInst, instance, studentBodyDummy, x, y, z, rotationY, sideX, 0.42, -0.42);
-      setClassmatePartTransform(studentLowerLegsInst, instance, studentBodyDummy, x, y, z, rotationY, sideX, 0.22, -0.39);
-      setClassmatePartTransform(studentShoesInst, instance, studentBodyDummy, x, y, z, rotationY, sideX, 0.055, -0.39);
+      const stride = isWalking ? Math.sin(walkPhase + side * Math.PI) : 0;
+      const lift = isWalking ? Math.max(0, stride) * 0.035 : 0;
+      setClassmatePartTransform(studentThighsInst, instance, studentBodyDummy, x, y, z, rotationY, sideX, 0.48, -0.22, stride * 0.18);
+      setClassmatePartTransform(studentKneesInst, instance, studentBodyDummy, x, y + lift * 0.5, z, rotationY, sideX, 0.42, -0.42, stride * 0.08);
+      setClassmatePartTransform(studentLowerLegsInst, instance, studentBodyDummy, x, y + lift, z, rotationY, sideX, 0.22, -0.39, -Math.max(0, stride) * 0.16);
+      setClassmatePartTransform(studentShoesInst, instance, studentBodyDummy, x, y + lift, z, rotationY, sideX, 0.055, -0.39, -Math.max(0, stride) * 0.08);
       setClassmatePartTransform(studentHandsInst, instance, studentBodyDummy, x, y, z, rotationY, side === 0 ? -0.2 : 0.2, 0.79, -0.28);
     }
     setClassmatePartTransform(studentCollarsInst, index, studentBodyDummy, x, y, z, rotationY, 0, 0.98, -0.06);

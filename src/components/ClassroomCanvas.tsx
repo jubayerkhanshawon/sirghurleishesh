@@ -1277,7 +1277,9 @@ export function ClassroomCanvas({
             pose.x,
             pose.y,
             pose.z,
-            pose.rotY
+            pose.rotY,
+            pose.walkPhase,
+            pose.isWalking
           );
           if (pose.isWalking) {
             cm.rightArmPivot.rotation.x = Math.sin(pose.walkPhase) * 0.45;
@@ -1325,8 +1327,7 @@ export function ClassroomCanvas({
       sceneRefs.jubayer.torso.rotation.x = jPose.torsoRotX;
 
       // Occasional Jubayer notebook page-flip + subtle peek tilt
-      const canJubayerFlip =
-        sim.status === 'playing' || sim.status === 'intro' || sim.status === 'title';
+      const canJubayerFlip = sim.status === 'playing' || sim.status === 'title';
       const jFlipRes = jubayerFlipRef.current.step(simDt, canJubayerFlip, peekBlend);
       if (jFlipRes.justStartedFlip && sim.status === 'playing') {
         audioRef.current.playPageFlip();

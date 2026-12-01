@@ -4,6 +4,8 @@ import {
   computeEscapeCameraPose,
   computeIntroCameraPose,
   computeIntroClassmatePose,
+  INTRO_CAPTIONS_BN,
+  INTRO_CAPTIONS_EN,
 } from './introAndEscape';
 
 test('intro camera walks from doorway down aisle and settles cleanly at player desk', () => {
@@ -29,6 +31,13 @@ test('intro classmates walk from doorway to their desks and sit before intro end
   assert.ok(c0Start.x > 4.5);
   assert.equal(c0End.isWalking, false);
   assert.equal(c0End.x, 2.1);
+});
+
+test('intro captions stay compact and do not spotlight Jubayer or his notebook', () => {
+  for (const caption of [...INTRO_CAPTIONS_BN, ...INTRO_CAPTIONS_EN]) {
+    assert.ok(caption.text.length <= 60, `caption is too long: ${caption.text}`);
+    assert.doesNotMatch(caption.text, /জুবায়ের|জুবায়ের|খাতা|Jubayer|notebook/i);
+  }
 });
 
 test('escape camera stands up from desk, swings open door, and sprints out through hallway', () => {

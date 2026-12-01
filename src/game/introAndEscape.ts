@@ -12,66 +12,66 @@ export type IntroLanguage = 'bn' | 'en';
 export const INTRO_CAPTIONS_EN: IntroCaptionSegment[] = [
   {
     until: 0.17,
-    title: 'Exam Hall · 1/6',
-    text: "Exam time. Bangla first—and I'm not ready!",
+    title: 'Exam · 1/6',
+    text: 'Bangla first. Find your seat!',
   },
   {
     until: 0.34,
     title: 'Stay Calm',
-    text: 'Breathe. First, find my seat.',
+    text: 'Take a breath. Find your seat.',
   },
   {
     until: 0.51,
-    title: 'Sir Is Watching',
-    text: "He's right there. Don't get caught!",
+    title: 'Sir Ahead',
+    text: 'Careful—Sir is watching!',
   },
   {
     until: 0.68,
-    title: 'The Plan',
-    text: "Jubayer's already writing. His notebook is my plan!",
+    title: 'Stay Alert',
+    text: 'Watch Sir. Wait for your chance.',
   },
   {
     until: 0.85,
-    title: 'Wait for a Chance',
-    text: 'Copy while Sir sleeps. Stop when he moves.',
+    title: 'Write Carefully',
+    text: 'Write when Sir sleeps. Stop if he moves.',
   },
   {
     until: 1.01,
     title: 'Get Ready',
-    text: "Take your seat. Six papers, then we're out!",
+    text: 'Six papers. Then we escape!',
   },
 ];
 
 export const INTRO_CAPTIONS_BN: IntroCaptionSegment[] = [
   {
     until: 0.17,
-    title: 'পরীক্ষার হল · ১/৬',
-    text: 'পরীক্ষা শুরু—প্রথম পত্র বাংলা, আর আমি একদম প্রস্তুত নই!',
+    title: 'পরীক্ষা · ১/৬',
+    text: 'প্রথম পত্র বাংলা—সিটে যাও!',
   },
   {
     until: 0.34,
     title: 'শান্ত হও',
-    text: 'একটু দম নিয়ে নিই। আগে নিজের সিটটা খুঁজে নিই।',
+    text: 'শান্ত থাকো, নিজের সিট খোঁজো।',
   },
   {
     until: 0.51,
-    title: 'স্যার সামনেই',
-    text: 'স্যার ঠিক সামনে—ধরা পড়লে শেষ!',
+    title: 'স্যার সামনে',
+    text: 'সাবধানে—স্যার দেখছে!',
   },
   {
     until: 0.68,
-    title: 'গোপন প্ল্যান',
-    text: 'জুবায়ের তো লিখেই চলেছে। ওর খাতাটাই ভরসা!',
+    title: 'সুযোগের অপেক্ষা',
+    text: 'স্যার ঘুমালে তবেই লেখো।',
   },
   {
     until: 0.85,
-    title: 'সুযোগের অপেক্ষা',
-    text: 'স্যার ঘুমালে কপি করব, নড়লেই হাত থামাব।',
+    title: 'সাবধানে',
+    text: 'স্যার নড়লেই হাত থামাও।',
   },
   {
     until: 1.01,
-    title: 'প্রস্তুত হও',
-    text: 'সিটে বসো—ছয়টি পত্র শেষ করেই বের হতে হবে!',
+    title: 'প্রস্তুত?',
+    text: 'ছয় পত্র—তারপর পালাও!',
   },
 ];
 
@@ -157,7 +157,7 @@ const INTRO_LOOK_POINTS: Waypoint3[] = [
   { t: 0.0, x: 0.2, y: 1.55, z: -3.1 },
   { t: 0.26, x: 0.25, y: 1.62, z: -4.2 }, // Nervous glance straight at Sir & chalkboard
   { t: 0.52, x: -0.35, y: 1.32, z: -1.4 }, // Scanning the desks & classmates
-  { t: 0.72, x: -0.82, y: 1.05, z: 0.55 }, // Spotting Jubayer & his open khata!
+  { t: 0.72, x: 0.35, y: 1.12, z: 1.25 }, // Clear glance toward the player's own seat
   { t: 1.0, x: 0.12, y: 1.05, z: -3.1 }, // Settled seated gameplay framing
 ];
 
@@ -173,8 +173,8 @@ export function computeIntroCameraPose(
   // Subtle nervous walking bob & anxious lateral look sway that fades out as player sits down
   const walkFade = 1 - smoothstep((t - 0.78) / 0.22);
   const bobY = Math.sin(t * Math.PI * 16) * 0.03 * walkFade;
-  const swayX = Math.sin(t * Math.PI * 6.5) * 0.22 * walkFade;
-  const nervousRoll = Math.sin(t * Math.PI * 7) * 0.02 * walkFade;
+  const swayX = Math.sin(t * Math.PI * 6.5) * 0.1 * walkFade;
+  const nervousRoll = Math.sin(t * Math.PI * 7) * 0.009 * walkFade;
 
   // Door is wide open at entry and gently closes once everyone enters
   const doorClose = smoothstep((t - 0.58) / 0.34);
@@ -195,7 +195,7 @@ export function computeIntroCameraPose(
     posY: pos.y + bobY,
     posZ: pos.z,
     lookX: look.x + swayX,
-    lookY: look.y + Math.sin(t * Math.PI * 4) * 0.045 * walkFade,
+    lookY: look.y + Math.sin(t * Math.PI * 4) * 0.025 * walkFade,
     lookZ: look.z,
     roll: nervousRoll,
     fov: 64,

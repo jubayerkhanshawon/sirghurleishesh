@@ -411,7 +411,7 @@ export default function App() {
   const handleFirstSceneFrame = useCallback(() => {
     if (loadingDismissedRef.current) return;
     loadingDismissedRef.current = true;
-    const minimumSplashTime = 420;
+    const minimumSplashTime = 5_000;
     const remaining = Math.max(0, minimumSplashTime - (Date.now() - loadingStartedAtRef.current));
     window.setTimeout(() => {
       setLoadingExiting(true);
@@ -1543,12 +1543,12 @@ export default function App() {
                 }}
                 className="text-sm sm:text-base font-bold italic text-amber-100"
               >
-                পরীক্ষা শুরু—প্রথম পত্র বাংলা, আর আমি একদম প্রস্তুত নই!
+                প্রথম পত্র বাংলা—সিটে যাও!
               </span>
               <p className="mt-2 text-[11px] font-semibold text-sky-200/90">
                 {introLanguage === 'bn'
-                  ? 'Space / Click / Touch ধরে রাখুন: কপি · ছেড়ে দিন: থামুন'
-                  : 'Hold Space / Click / Touch to copy · Release to stop'}
+                  ? 'চেপে ধরো: লেখো · ছেড়ে দাও: থামো'
+                  : 'Hold to write · Release to stop'}
               </p>
               <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
                 <div
