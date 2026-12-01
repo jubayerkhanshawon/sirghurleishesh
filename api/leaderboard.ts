@@ -1,5 +1,3 @@
-import {fetchWithRetry} from '../server/fetchWithRetry';
-
 type ApiRequest = {
   method?: string;
   body?: unknown;
@@ -64,7 +62,7 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
       url.searchParams.set('select', 'id,display_name,score,subjects,created_at');
       url.searchParams.set('order', 'score.desc,created_at.asc');
       url.searchParams.set('limit', '50');
-      const upstream = await fetchWithRetry(url, {headers});
+      const upstream = await fetch(url, {headers, signal: AbortSignal.timeout(8_000)});
       if (!upstream.ok) throw new Error('Leaderboard read failed.');
       const entries = (await upstream.json()) as unknown;
       return res.status(200).json({ entries });
@@ -89,18 +87,20 @@ export default async function handler(req: ApiRequest, res: ApiResponse) {
     }
 
     const url = new URL('/rest/v1/rpc/submit_leaderboard_score', config.url);
-    let upstream = await fetchWithRetry(url, {
+    let upstream = await fetch(url, {
       method: 'POST',
       headers,
       body: JSON.stringify({ p_display_name: displayName, p_score: score, p_subjects: subjects }),
-    }, {idempotent: true});
+      signal: AbortSignal.timeout(8_000),
+    });
     if (upstream.status === 404 && subjects === 6) {
       // Keep full clears working until the one-time SQL migration adds p_subjects.
-      upstream = await fetchWithRetry(url, {
+      upstream = await fetch(url, {
         method: 'POST',
         headers,
         body: JSON.stringify({ p_display_name: displayName, p_score: score }),
-      }, {idempotent: true});
+        signal: AbortSignal.timeout(8_000),
+      });
     } else if (upstream.status === 404) {
       return res.status(503).json({ error: 'Partial-run scores need the leaderboard database update. Run supabase/leaderboard.sql once, then try again.' });
     }

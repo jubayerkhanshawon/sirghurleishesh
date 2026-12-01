@@ -1,5 +1,4 @@
 import {createHmac, timingSafeEqual} from 'node:crypto';
-import {fetchWithRetry} from '../server/fetchWithRetry';
 
 const COOKIE_NAME = '__Host-sgs_admin';
 const SESSION_SECONDS = 8 * 60 * 60;
@@ -90,8 +89,7 @@ function sendError(res: AdminResponse, code: number, error: string) {
 }
 
 async function supabaseRequest(config: NonNullable<ReturnType<typeof getConfig>>, path: string, init?: RequestInit) {
-  const method = (init?.method ?? 'GET').toUpperCase();
-  return fetchWithRetry(new URL(path, config.supabaseUrl), {
+  return fetch(new URL(path, config.supabaseUrl), {
     ...init,
     headers: {
       apikey: config.serviceKey,
@@ -99,7 +97,8 @@ async function supabaseRequest(config: NonNullable<ReturnType<typeof getConfig>>
       'Content-Type': 'application/json',
       ...init?.headers,
     },
-  }, {idempotent: method === 'POST' && path.startsWith('/rest/v1/game_notice')});
+    signal: AbortSignal.timeout(8_000),
+  });
 }
 
 export default async function handler(req: AdminRequest, res: AdminResponse) {
