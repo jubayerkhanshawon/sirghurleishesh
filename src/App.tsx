@@ -662,6 +662,11 @@ export default function App() {
     startStageRun(selectedStageIndex, true, false);
   }, [selectedStageIndex, startStageRun]);
 
+  const retryCurrentSubject = useCallback(() => {
+    const currentStage = Math.max(0, Math.min(TOTAL_SUBJECTS - 1, simRef.current.paperNumber - 1));
+    startStageRun(currentStage, true, false);
+  }, [startStageRun]);
+
   const skipIntro = useCallback(() => {
     if (simRef.current.status !== 'intro') return;
     audioRef.current.unlock();
@@ -1193,7 +1198,7 @@ export default function App() {
         ) {
           e.preventDefault();
           if (status === 'caught' || status === 'timeout') {
-            requestStartStageRun(0);
+            retryCurrentSubject();
           } else {
             startOrRestartGame();
           }
@@ -1244,7 +1249,7 @@ export default function App() {
         e.code === 'Enter'
       ) {
         e.preventDefault();
-        requestStartStageRun(0);
+        retryCurrentSubject();
         return;
       }
 
@@ -1312,6 +1317,7 @@ export default function App() {
     skipIntro,
     startFromTitle,
     startOrRestartGame,
+    retryCurrentSubject,
     startStageRun,
     togglePause,
   ]);
@@ -3176,10 +3182,13 @@ export default function App() {
                 <button
                   type="button"
                   data-start="true"
-                  onClick={() => requestStartStageRun(0)}
+                  data-testid="retry-failed-subject-btn"
+                  onClick={retryCurrentSubject}
                   className="col-span-2 min-h-12 min-w-0 py-3.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-[#0b0d12] font-extrabold text-sm uppercase tracking-wider whitespace-normal break-words cursor-pointer transition-colors sm:basis-full"
                 >
-                  New Run from Bangla (1/6)
+                  {appSettings.language === 'bn'
+                    ? `${localizeSubjectName(snapshot.subjectName)} আবার শুরু (${snapshot.paperNumber}/${TOTAL_SUBJECTS}) · R`
+                    : `Retry ${snapshot.subjectName} (${snapshot.paperNumber}/${TOTAL_SUBJECTS}) · R`}
                 </button>
               )}
               {uiStatus === 'won' && !snapshot.isHigherMath && (
