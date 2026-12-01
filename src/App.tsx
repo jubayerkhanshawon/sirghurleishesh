@@ -105,25 +105,13 @@ import {
 } from './game/storeMissions';
 
 const FIRST_RUN_TUTORIAL_KEY = 'sirghurleishesh.first-run-tutorial.v1';
-const AUTO_LEADERBOARD_NAME_KEY = 'sirghurleishesh.auto-leaderboard-name.v1';
-const AUTO_LEADERBOARD_QUEUE_KEY = 'sirghurleishesh.auto-leaderboard-queue.v1';
+const AUTO_LEADERBOARD_QUEUE_KEY = 'sirghurleishesh.auto-leaderboard-queue.v2';
 
 interface PendingLeaderboardRun {
   key: string;
+  displayName: string;
   score: number;
   subjects: number;
-}
-
-function getOrCreateAutoLeaderboardName(): string {
-  try {
-    const existing = localStorage.getItem(AUTO_LEADERBOARD_NAME_KEY);
-    if (existing && /^PLAYER-\d{6}$/.test(existing)) return existing;
-    const generated = `PLAYER-${Math.floor(100_000 + Math.random() * 900_000)}`;
-    localStorage.setItem(AUTO_LEADERBOARD_NAME_KEY, generated);
-    return generated;
-  } catch {
-    return `PLAYER-${Math.floor(100_000 + Math.random() * 900_000)}`;
-  }
 }
 
 function readPendingLeaderboardRuns(): PendingLeaderboardRun[] {
@@ -133,6 +121,7 @@ function readPendingLeaderboardRuns(): PendingLeaderboardRun[] {
     return parsed.filter((entry): entry is PendingLeaderboardRun =>
       !!entry && typeof entry === 'object' &&
       typeof entry.key === 'string' &&
+      typeof entry.displayName === 'string' && isValidPlayerName(entry.displayName) &&
       Number.isInteger(entry.score) && entry.score >= 0 && entry.score <= 200_000 &&
       Number.isInteger(entry.subjects) && entry.subjects >= 1 && entry.subjects <= TOTAL_SUBJECTS
     );
@@ -280,7 +269,7 @@ export default function App() {
     const autostartName = getAutostartNameParam();
     if (autostartName) return autostartName;
     const savedName = sanitizeStudentName(savedStats.playerName ?? '');
-    return isValidPlayerName(savedName) ? savedName : 'STUDENT';
+    return isValidPlayerName(savedName) ? savedName : '';
   });
   const [nameError, setNameError] = useState<string | null>(null);
   const playerNameInputRef = useRef<HTMLInputElement | null>(null);
@@ -326,7 +315,6 @@ export default function App() {
   const [leaderboardMessage, setLeaderboardMessage] = useState('');
   const [leaderboardLoading, setLeaderboardLoading] = useState(false);
   const [leaderboardRefresh, setLeaderboardRefresh] = useState(0);
-  const [autoLeaderboardName] = useState(getOrCreateAutoLeaderboardName);
   const [isOnline, setIsOnline] = useState(() =>
     typeof navigator === 'undefined' || navigator.onLine
   );
@@ -597,13 +585,9 @@ export default function App() {
   }, []);
 
   const startStageRun = useCallback((stageIdx: number, skipIntro = false, newRun = false) => {
-    const cleanName = sanitizeStudentName(playerNameRef.current) || 'STUDENT';
-    if (!sanitizeStudentName(playerNameRef.current)) {
-      playerNameRef.current = cleanName;
-      setPlayerName(cleanName);
-    }
+    const cleanName = sanitizeStudentName(playerNameRef.current);
     if (!isValidPlayerName(cleanName)) {
-      setNameError(appSettingsRef.current.language === 'bn' ? 'হলে ঢুকতে আগে নাম লিখে নাও।' : 'Enter a name before entering the exam hall.');
+      setNameError(appSettingsRef.current.language === 'bn' ? 'লিডারবোর্ডে দেখানোর জন্য আগে একটি ডাকনাম দাও।' : 'Choose a game nickname before entering the hall.');
       playerNameInputRef.current?.focus();
       return;
     }
@@ -659,13 +643,9 @@ export default function App() {
   }, [updateLocalCareerStats]);
 
   const requestStartStageRun = useCallback((stageIdx: number) => {
-    const cleanName = sanitizeStudentName(playerNameRef.current) || 'STUDENT';
-    if (!sanitizeStudentName(playerNameRef.current)) {
-      playerNameRef.current = cleanName;
-      setPlayerName(cleanName);
-    }
+    const cleanName = sanitizeStudentName(playerNameRef.current);
     if (!isValidPlayerName(cleanName)) {
-      setNameError(appSettingsRef.current.language === 'bn' ? 'হলে ঢুকতে আগে নাম লিখে নাও।' : 'Enter a name before entering the exam hall.');
+      setNameError(appSettingsRef.current.language === 'bn' ? 'লিডারবোর্ডে দেখানোর জন্য আগে একটি ডাকনাম দাও।' : 'Choose a game nickname before entering the hall.');
       playerNameInputRef.current?.focus();
       return;
     }
@@ -799,13 +779,21 @@ export default function App() {
   }, []);
 
   const leaderboardFlushInFlightRef = useRef(false);
-  const queueRunScoreForLeaderboard = useCallback((score: number, subjects: number, key: string) => {
-    if (score <= 0 || subjects < 1 || subjects > TOTAL_SUBJECTS) return;
+  const queueRunScoreForLeaderboard = useCallback((displayName: string, score: number, subjects: number, key: string) => {
+    const cleanName = sanitizeStudentName(displayName);
+    if (!isValidPlayerName(cleanName) || score <= 0 || subjects < 1 || subjects > TOTAL_SUBJECTS) return;
     const queued = readPendingLeaderboardRuns();
     if (queued.some((entry) => entry.key === key)) return;
-    const candidate = {key, score, subjects};
-    const best = [...queued, candidate].sort((a, b) => b.score - a.score || b.subjects - a.subjects)[0];
-    writePendingLeaderboardRuns([best]);
+    const candidate = {key, displayName: cleanName, score, subjects};
+    const byPlayer = new Map<string, PendingLeaderboardRun>();
+    [...queued, candidate].forEach((entry) => {
+      const playerKey = sanitizeStudentName(entry.displayName).toLocaleLowerCase();
+      const current = byPlayer.get(playerKey);
+      if (!current || entry.score > current.score || (entry.score === current.score && entry.subjects > current.subjects)) {
+        byPlayer.set(playerKey, entry);
+      }
+    });
+    writePendingLeaderboardRuns(Array.from(byPlayer.values()));
     setLeaderboardMessage('');
     setLeaderboardError('');
   }, []);
@@ -820,15 +808,15 @@ export default function App() {
         const response = await fetchGameApi('/api/leaderboard', {
           method: 'POST',
           headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({displayName: autoLeaderboardName, score: next.score, subjects: next.subjects}),
+          body: JSON.stringify({displayName: next.displayName, score: next.score, subjects: next.subjects}),
         }, {retryIdempotentWrite: true});
         const data = await response.json() as LeaderboardResponse;
         if (!response.ok) throw new Error(data.error || 'Automatic score save failed.');
         writePendingLeaderboardRuns(readPendingLeaderboardRuns().filter((entry) => entry.key !== next.key));
         setLeaderboardError('');
         setLeaderboardMessage(appSettingsRef.current.language === 'bn'
-          ? `স্কোর অটো-সেভ হয়েছে · ${autoLeaderboardName}`
-          : `Score auto-saved · ${autoLeaderboardName}`);
+          ? `স্কোর অটো-সেভ হয়েছে · ${next.displayName}`
+          : `Score auto-saved · ${next.displayName}`);
         setLeaderboardRefresh((value) => value + 1);
       }
     } catch (error) {
@@ -836,7 +824,7 @@ export default function App() {
     } finally {
       leaderboardFlushInFlightRef.current = false;
     }
-  }, [autoLeaderboardName]);
+  }, []);
 
   useEffect(() => {
     const flushWhenOnline = () => { void flushLeaderboardQueue(); };
@@ -846,10 +834,12 @@ export default function App() {
   }, [flushLeaderboardQueue]);
 
   const autoSubmitRunScore = useCallback((result: SnapshotStats) => {
+    const displayName = sanitizeStudentName(playerNameRef.current);
+    if (!isValidPlayerName(displayName)) return;
     const score = result.runScore + (result.status === 'won' ? 0 : result.score);
     if (score <= 0) return;
-    const key = `${result.paperNumber}:${result.status}:${score}:${result.totalRunTime.toFixed(2)}`;
-    queueRunScoreForLeaderboard(score, result.paperNumber, key);
+    const key = `${displayName.toLocaleLowerCase()}:${result.paperNumber}:${result.status}:${score}:${result.totalRunTime.toFixed(2)}`;
+    queueRunScoreForLeaderboard(displayName, score, result.paperNumber, key);
     void flushLeaderboardQueue();
   }, [flushLeaderboardQueue, queueRunScoreForLeaderboard]);
 
@@ -2417,7 +2407,7 @@ export default function App() {
                 htmlFor="player-name-input"
                 className="block text-xs font-bold uppercase tracking-wider text-amber-300/90 mb-1.5"
               >
-                {t('nameplate')} <span className="text-amber-100/45 normal-case tracking-normal">{t('optional')}</span>
+                {t('nameplate')}
               </label>
               <input
                 ref={playerNameInputRef}
@@ -2437,6 +2427,11 @@ export default function App() {
                     : 'border-amber-500/40 focus:border-amber-400'
                 }`}
               />
+              <p className="mt-1.5 text-[10px] leading-relaxed text-amber-100/50">
+                {appSettings.language === 'bn'
+                  ? 'এই নাম, স্কোর ও পৌঁছানো বিষয় লিডারবোর্ডে সবার জন্য দেখা যাবে।'
+                  : 'This name, your score, and stage reached will be public on the leaderboard.'}
+              </p>
               {nameError && (
                 <p
                   data-testid="player-name-error"
@@ -3429,8 +3424,8 @@ export default function App() {
             <div className="max-h-[calc(90dvh-4.5rem)] space-y-3 overflow-y-auto p-4 sm:p-5">
               <div className="rounded-xl border border-sky-400/20 bg-sky-400/5 p-3 text-xs leading-relaxed text-sky-100/80">
                 {appSettings.language === 'bn'
-                  ? `প্রতি run শেষ হলে স্কোর অটো-সেভ হয়: ${autoLeaderboardName} · alias, score ও stage সবার জন্য দেখা যায়।`
-                  : `Run scores save automatically as ${autoLeaderboardName}. The alias, score, and stage reached are public.`}
+                  ? `প্রতি run শেষ হলে তোমার দেওয়া নাম “${sanitizeStudentName(playerName) || '—'}” দিয়ে স্কোর অটো-সেভ হবে। নাম, স্কোর ও পৌঁছানো বিষয় সবার জন্য দেখা যায়।`
+                  : `Run scores save automatically as “${sanitizeStudentName(playerName) || '—'}”. Your name, score, and stage reached are public.`}
               </div>
 
               {leaderboardMessage && <p role="status" className="rounded-lg bg-emerald-500/10 px-3 py-2 text-xs font-bold text-emerald-300">{leaderboardMessage}</p>}
@@ -3459,7 +3454,7 @@ export default function App() {
                 ) : null}
               </div>
               <p className="text-center text-[10px] leading-relaxed text-amber-100/45">
-                {appSettings.language === 'bn' ? 'প্রতি anonymous alias-এর সেরা স্কোর · অসম্পূর্ণ রানও চলবে · অ্যাকাউন্ট লাগবে না' : 'Best score per anonymous alias · Partial runs count · No account required'}
+                {appSettings.language === 'bn' ? 'প্রতি গেম-নামের সেরা স্কোর · অসম্পূর্ণ রানও চলবে · অ্যাকাউন্ট লাগবে না' : 'Best score per game name · Partial runs count · No account required'}
               </p>
             </div>
           </section>
