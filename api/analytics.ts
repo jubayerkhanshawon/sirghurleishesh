@@ -1,4 +1,13 @@
-import {keyedHash, validAdminOrigin} from '../src/server/adminSecurity';
+import {createHmac} from 'node:crypto';
+
+const keyedHash = (value: string, secret: string) => createHmac('sha256', secret).update(value).digest('hex');
+const validAdminOrigin = (origin: string | undefined, host: string | undefined) => {
+  if (!origin || !host) return false;
+  try {
+    const parsed = new URL(origin);
+    return parsed.protocol === 'https:' && parsed.host.toLowerCase() === host.toLowerCase();
+  } catch { return false; }
+};
 
 type AnalyticsRequest = { method?: string; body?: unknown; headers?: Record<string, string | string[] | undefined> };
 type AnalyticsResponse = { status: (code: number) => AnalyticsResponse; json: (value: unknown) => void; setHeader: (name: string, value: string) => void; end?: () => void };
