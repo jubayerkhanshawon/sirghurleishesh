@@ -78,6 +78,7 @@ import {
 } from './game/studentNames';
 import type { IntroLanguage } from './game/introAndEscape';
 import { NewYearBanner, NewYearVictory, NewYearWelcome } from './components/NewYearEvent';
+import { UpdateGameButton } from './components/UpdateGameButton';
 import { fetchGameApi, readGameApiJson } from './game/apiRequest';
 import {
   GRAPHICS_QUALITY_STORAGE_KEY,
@@ -2409,6 +2410,8 @@ export default function App() {
                 className="h-[56px] w-[260px] max-w-full object-contain"
               />
             </a>
+
+            <UpdateGameButton bengali={appSettings.language === 'bn'} />
 
             {gameNotice && (
               <aside role="status" className="mb-4 max-w-xl rounded-xl border border-sky-300/25 bg-[#101a24]/90 px-3.5 py-3 shadow-lg shadow-black/20">
