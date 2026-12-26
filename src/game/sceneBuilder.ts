@@ -13,6 +13,7 @@ import {
 } from './graphicsQuality';
 import { ClassroomTheme } from './appSettings';
 import { CLASSROOM_THEME_PALETTES } from './classroomThemes';
+import { getNewYearEvent } from './newYearEvent';
 
 export interface TeacherRig {
   root: THREE.Group;
@@ -2299,6 +2300,37 @@ export function buildClassroomScene(
   const boardGroup = new THREE.Group();
   boardGroup.position.set(0, 2.18, -5.32);
   scene.add(boardGroup);
+
+  if (getNewYearEvent(Date.now()).active) {
+    // One instanced draw call, with no extra lights or per-frame animation.
+    const count = 18;
+    const bulbs = new THREE.InstancedMesh(
+      new THREE.SphereGeometry(0.035, 6, 4),
+      new THREE.MeshBasicMaterial({ color: 0xffffff }),
+      count
+    );
+    const transform = new THREE.Matrix4();
+    const colors = [0xfbbf24, 0x67e8f9, 0xf9a8d4];
+    for (let i = 0; i < count; i++) {
+      const t = i / (count - 1);
+      transform.makeTranslation(-2.6 + t * 5.2, 3.65 - Math.sin(t * Math.PI) * 0.17, -5.2);
+      bulbs.setMatrixAt(i, transform);
+      bulbs.setColorAt(i, new THREE.Color(colors[i % colors.length]));
+    }
+    scene.add(bulbs);
+    const flags = new THREE.InstancedMesh(
+      new THREE.CircleGeometry(0.09, 3, -Math.PI / 2),
+      new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide }),
+      24
+    );
+    for (let i = 0; i < 24; i++) {
+      const t = i / 23;
+      transform.makeTranslation(-2.5 + t * 5, 3.56 - Math.sin(t * Math.PI) * 0.17, -5.19);
+      flags.setMatrixAt(i, transform);
+      flags.setColorAt(i, new THREE.Color(colors[i % colors.length]));
+    }
+    scene.add(flags);
+  }
 
   // Wall Clock above right side of chalkboard (ticks with exam timer)
   const clockCanvas = document.createElement('canvas');

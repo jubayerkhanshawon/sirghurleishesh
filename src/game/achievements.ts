@@ -1,4 +1,6 @@
-export type AchievementId = 'first_escape' | 'no_fail_escape' | 'star_scholar' | 'close_call_pro';
+import { getNewYearEvent } from './newYearEvent';
+
+export type AchievementId = 'first_escape' | 'no_fail_escape' | 'star_scholar' | 'close_call_pro' | 'new_year_champion';
 
 export interface AchievementDefinition {
   id: AchievementId;
@@ -10,6 +12,7 @@ export interface AchievementDefinition {
 }
 
 export const ACHIEVEMENTS: readonly AchievementDefinition[] = [
+  { id: 'new_year_champion', icon: '🎆', title: 'New Year Champion', description: 'Escape during the New Year event.', titleBn: 'নববর্ষ চ্যাম্পিয়ন', descriptionBn: 'নববর্ষ ইভেন্টে পরীক্ষার হল থেকে পালাও।' },
   { id: 'first_escape', icon: '🚪', title: 'First Escape', description: 'Clear all six subjects and leave the exam hall.', titleBn: 'প্রথম পালানো', descriptionBn: '৬টি বিষয় শেষ করে পরীক্ষার হল থেকে বের হও।' },
   { id: 'no_fail_escape', icon: '🧊', title: 'Cool Under Pressure', description: 'Escape without failing a subject in this run.', titleBn: 'ঠান্ডা মাথা', descriptionBn: 'এই রানে কোনো বিষয়ে না হেরে পালাও।' },
   { id: 'star_scholar', icon: '🌟', title: 'Star Scholar', description: 'Earn 15 or more stars across a full run.', titleBn: 'তারকা মেধাবী', descriptionBn: 'এক রানে সব মিলিয়ে ১৫ বা তার বেশি স্টার পাও।' },
@@ -45,6 +48,7 @@ export function unlockAchievements(
   const next: AchievementProgress = { unlockedAt: { ...progress.unlockedAt } };
   const newlyUnlocked: AchievementId[] = [];
   const conditions: Record<AchievementId, boolean> = {
+    new_year_champion: getNewYearEvent(now.getTime()).active,
     first_escape: true,
     no_fail_escape: run.noFails,
     star_scholar: run.totalStars >= 15,

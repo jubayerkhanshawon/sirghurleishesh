@@ -1,5 +1,83 @@
 @import "tailwindcss";
 
+.new-year-dialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(90vw, 420px);
+  max-height: 90dvh;
+  overflow: auto;
+  border: 1px solid rgb(251 191 36 / 70%);
+  border-radius: 18px;
+  background: #141b2b;
+  color: #fff;
+  box-shadow: 0 20px 70px rgb(0 0 0 / 55%);
+}
+
+.new-year-dialog::backdrop {
+  background: rgb(5 8 18 / 78%);
+}
+
+.new-year-dialog .new-year-art {
+  height: clamp(95px, 19vh, 155px);
+}
+
+.new-year-banner {
+  border: 1px solid rgb(251 191 36 / 65%);
+  background: linear-gradient(115deg, #222034, #12313b 65%, #302338);
+  box-shadow: 0 5px 22px rgb(0 0 0 / 35%);
+}
+
+.new-year-art {
+  display: block;
+  width: 100%;
+  height: clamp(70px, 13vh, 115px);
+  background: radial-gradient(ellipse at 24% 40%, #704521 0%, transparent 38%),
+    radial-gradient(ellipse at 70% 35%, #164e63 0%, transparent 42%), #101827;
+  animation: new-year-reveal 650ms ease-out both;
+}
+
+@keyframes new-year-reveal {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.new-year-victory {
+  position: fixed;
+  top: 20%;
+  left: 50%;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  z-index: 20;
+}
+
+.new-year-victory i {
+  position: absolute;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--spark-color);
+  animation: new-year-spark 1.4s ease-out both;
+}
+
+.new-year-burst { position: absolute; top: 0; left: 0; }
+.new-year-burst.burst-0 { transform: translate(-85px, 10px); }
+.new-year-burst.burst-1 { transform: translate(80px, 35px); }
+.new-year-burst.burst-2 { transform: translate(0, -20px); }
+.burst-1 i { animation-delay: 120ms; }
+.burst-2 i { animation-delay: 240ms; }
+
+@keyframes new-year-spark {
+  from { transform: rotate(var(--angle)) translateX(0) scale(1); opacity: 1; }
+  to { transform: rotate(var(--angle)) translateX(min(24vw, 150px)) scale(0.3); opacity: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .new-year-victory { display: none; }
+  .new-year-art { animation: none; }
+}
+
 @keyframes loading-sweep {
   0% { transform: translateX(-120%); }
   100% { transform: translateX(260%); }

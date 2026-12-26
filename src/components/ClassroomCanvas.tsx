@@ -370,7 +370,7 @@ export function ClassroomCanvas({
     const rect = container.getBoundingClientRect();
     const initW = Math.max(1, rect.width || window.innerWidth);
     const initH = Math.max(1, rect.height || window.innerHeight);
-    renderer.setSize(initW, initH);
+    renderer.setSize(initW, initH, false);
     renderer.domElement.style.display = 'block';
     renderer.domElement.style.width = '100%';
     renderer.domElement.style.height = '100%';
@@ -391,13 +391,18 @@ export function ClassroomCanvas({
     // The scene starts with its authored lights immediately. Environment
     // baking and explicit shader compilation are deferred until after paint.
 
+    let renderWidth = initW;
+    let renderHeight = initH;
     const resizeObserver = new ResizeObserver((entries) => {
       for (const entry of entries) {
         const w = Math.max(1, Math.floor(entry.contentRect.width));
         const h = Math.max(1, Math.floor(entry.contentRect.height));
+        if (w === renderWidth && h === renderHeight) continue;
+        renderWidth = w;
+        renderHeight = h;
         camera.aspect = w / h;
         camera.updateProjectionMatrix();
-        renderer.setSize(w, h);
+        renderer.setSize(w, h, false);
       }
     });
     resizeObserver.observe(container);
@@ -499,10 +504,6 @@ export function ClassroomCanvas({
           if (nextRatio < currentRatio - 0.001) {
             adaptiveLowPixelRatioRef.current = nextRatio;
             renderer.setPixelRatio(nextRatio);
-            renderer.setSize(
-              Math.max(1, container.clientWidth || window.innerWidth),
-              Math.max(1, container.clientHeight || window.innerHeight)
-            );
           } else {
             adaptiveLowFpsRef.current = 30;
           }
@@ -522,10 +523,6 @@ export function ClassroomCanvas({
           if (nextRatio > currentRatio + 0.001) {
             adaptiveLowPixelRatioRef.current = nextRatio;
             renderer.setPixelRatio(nextRatio);
-            renderer.setSize(
-              Math.max(1, container.clientWidth || window.innerWidth),
-              Math.max(1, container.clientHeight || window.innerHeight)
-            );
           }
           lowFastFrameCount = 0;
           lowLastAdjustmentAt = now;

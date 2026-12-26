@@ -77,6 +77,7 @@ import {
   sanitizeStudentName,
 } from './game/studentNames';
 import type { IntroLanguage } from './game/introAndEscape';
+import { NewYearBanner, NewYearVictory, NewYearWelcome } from './components/NewYearEvent';
 import { fetchGameApi, readGameApiJson } from './game/apiRequest';
 import {
   GRAPHICS_QUALITY_STORAGE_KEY,
@@ -1448,14 +1449,14 @@ export default function App() {
         onHaptic={handleHaptic}
         reduceMotion={appSettings.reduceMotion}
       />
+      {uiStatus === 'title' && <NewYearWelcome bengali={appSettings.language === 'bn'} />}
 
       {uiStatus !== 'playing' && uiStatus !== 'intro' && achievementToast.length > 0 && (
         <div role="status" aria-live="polite" data-testid="achievement-toast" className="pointer-events-auto fixed left-1/2 top-[calc(env(safe-area-inset-top)+0.75rem)] z-[100] w-[min(22rem,calc(100vw-1.5rem))] -translate-x-1/2 rounded-xl border border-amber-300/50 bg-[#11151d]/95 px-3 py-2.5 text-center shadow-xl backdrop-blur sm:left-auto sm:right-4 sm:top-4 sm:translate-x-0">
           <p className="text-[10px] font-extrabold uppercase tracking-[0.16em] text-amber-300">{appSettings.language === 'bn' ? 'নতুন অর্জন!' : 'Achievement unlocked!'}</p>
           {achievementToast.map((id) => {
             const item = ACHIEVEMENTS.find((achievement) => achievement.id === id);
-            const key = ({ first_escape: 'firstEscape', no_fail_escape: 'noFailEscape', star_scholar: 'starScholar', close_call_pro: 'closeCallPro' } as const)[id];
-            return item ? <p key={id} className="mt-1 text-sm font-black text-amber-50">{item.icon} {t(key)}</p> : null;
+            return item ? <p key={id} className="mt-1 text-sm font-black text-amber-50">{item.icon} {appSettings.language === 'bn' ? item.titleBn : item.title}</p> : null;
           })}
         </div>
       )}
@@ -2393,6 +2394,22 @@ export default function App() {
               {t('introDescription')}
             </p>
 
+            <NewYearBanner bengali={appSettings.language === 'bn'} />
+            <a
+              href="https://bengallaunch.com/p/sirghurleishesh"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="mb-4 inline-block rounded focus-visible:outline-2 focus-visible:outline-amber-300"
+            >
+              <img
+                src="https://bengallaunch.com/api/badges/sirghurleishesh/badge.svg?type=badge&theme=dark"
+                alt="Featured on BengalLaunch"
+                width={260}
+                height={56}
+                className="h-[56px] w-[260px] max-w-full object-contain"
+              />
+            </a>
+
             {gameNotice && (
               <aside role="status" className="mb-4 max-w-xl rounded-xl border border-sky-300/25 bg-[#101a24]/90 px-3.5 py-3 shadow-lg shadow-black/20">
                 <div className="flex items-center gap-2 text-[10px] font-black uppercase tracking-[0.16em] text-sky-200/85"><Bell className="h-3.5 w-3.5" /> {appSettings.language === 'bn' ? 'নোটিশ বোর্ড' : 'Notice Board'}</div>
@@ -2992,6 +3009,7 @@ export default function App() {
                 : 'border-red-500/55 bg-[#191114]'
             }`}
           >
+            {uiStatus === 'won' && snapshot.isHigherMath && <NewYearVictory />}
             <div
               className={`result-status text-xs font-bold uppercase tracking-[0.2em] mb-2 ${
                 uiStatus === 'won'
@@ -3085,8 +3103,7 @@ export default function App() {
                 <div className="mt-1 flex flex-wrap gap-x-3 gap-y-1">
                   {newlyUnlockedAchievements.map((id) => {
                     const achievement = ACHIEVEMENTS.find((item) => item.id === id);
-                    const key = ({ first_escape: 'firstEscape', no_fail_escape: 'noFailEscape', star_scholar: 'starScholar', close_call_pro: 'closeCallPro' } as const)[id];
-                    return achievement ? <span key={id} className="text-xs font-bold text-amber-100">{achievement.icon} {t(key)}</span> : null;
+                    return achievement ? <span key={id} className="text-xs font-bold text-amber-100">{achievement.icon} {appSettings.language === 'bn' ? achievement.titleBn : achievement.title}</span> : null;
                   })}
                 </div>
               </div>
@@ -3359,12 +3376,10 @@ export default function App() {
             <div className="space-y-2">
               {ACHIEVEMENTS.map((achievement) => {
                 const unlockedAt = achievementProgress.unlockedAt[achievement.id];
-                const nameKey = ({ first_escape: 'firstEscape', no_fail_escape: 'noFailEscape', star_scholar: 'starScholar', close_call_pro: 'closeCallPro' } as const)[achievement.id];
-                const descriptionKey = ({ first_escape: 'achievementFirstEscape', no_fail_escape: 'achievementNoFail', star_scholar: 'achievementStars', close_call_pro: 'achievementCloseCall' } as const)[achievement.id];
                 return (
                   <div key={achievement.id} className={`flex items-start gap-3 rounded-xl border p-3 ${unlockedAt ? 'border-amber-400/35 bg-amber-400/5' : 'border-white/8 bg-black/15 opacity-60'}`}>
                     <span className="text-xl" aria-hidden="true">{unlockedAt ? achievement.icon : '🔒'}</span>
-                    <div className="min-w-0"><p className="text-sm font-extrabold text-amber-50">{t(nameKey)}</p><p className="mt-0.5 text-xs leading-relaxed text-amber-100/65">{t(descriptionKey)}</p></div>
+                    <div className="min-w-0"><p className="text-sm font-extrabold text-amber-50">{appSettings.language === 'bn' ? achievement.titleBn : achievement.title}</p><p className="mt-0.5 text-xs leading-relaxed text-amber-100/65">{appSettings.language === 'bn' ? achievement.descriptionBn : achievement.description}</p></div>
                     {unlockedAt && <span className="ml-auto shrink-0 text-[9px] font-bold uppercase text-emerald-300">✓</span>}
                   </div>
                 );
