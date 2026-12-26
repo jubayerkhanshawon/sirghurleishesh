@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="260" height="56" viewBox="0 0 260 56" role="img" aria-label="Featured on BengalLaunch">
+  <rect x="1" y="1" width="258" height="54" rx="10" fill="#101827" stroke="#d4a847" stroke-width="2"/>
+  <path d="M25 39 34 17 40 27 31 35 25 39Z" fill="#fbbf24"/>
+  <path d="M30 37 24 43 25 35Z" fill="#67e8f9"/>
+  <text x="53" y="22" fill="#cbd5e1" font-family="Arial,sans-serif" font-size="11" letter-spacing="1.3">FEATURED ON</text>
+  <text x="52" y="42" fill="#fef3c7" font-family="Arial,sans-serif" font-size="22" font-weight="bold">BengalLaunch</text>
+</svg>

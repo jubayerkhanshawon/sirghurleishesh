@@ -11,13 +11,19 @@ if (window.location.pathname.replace(/\/$/, '') === '/admin') {
 
 // Register after the page has loaded so offline caching does not delay the first frame.
 if (import.meta.env.PROD && 'serviceWorker' in navigator && window.location.pathname.replace(/\/$/, '') !== '/admin') {
-  window.addEventListener(
-    'load',
-    () => {
-      navigator.serviceWorker.register('/sw.js').catch(() => {
+  const registerWorker = () => {
+    navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' })
+      .then((registration) => {
+        const checkForUpdate = () => {
+          if (document.visibilityState === 'visible') void registration.update().catch(() => {});
+        };
+        checkForUpdate();
+        document.addEventListener('visibilitychange', checkForUpdate);
+      })
+      .catch(() => {
         // The online game remains playable if the browser blocks service workers.
       });
-    },
-    {once: true}
-  );
+  };
+  if (document.readyState === 'complete') registerWorker();
+  else window.addEventListener('load', registerWorker, { once: true });
 }

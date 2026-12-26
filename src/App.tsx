@@ -2402,7 +2402,7 @@ export default function App() {
               className="mb-4 inline-block rounded focus-visible:outline-2 focus-visible:outline-amber-300"
             >
               <img
-                src="https://bengallaunch.com/api/badges/sirghurleishesh/badge.svg?type=badge&theme=dark"
+                src="/bengallaunch-badge.svg"
                 alt="Featured on BengalLaunch"
                 width={260}
                 height={56}

@@ -37,19 +37,32 @@ const PRECACHE_URLS = ${JSON.stringify(precache)};
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME)
-      .then((cache) => cache.addAll([APP_SHELL, ...PRECACHE_URLS]))
+      .then((cache) => cache.addAll([APP_SHELL, ...PRECACHE_URLS].map(
+        (url) => new Request(url, { cache: 'reload' })
+      )))
       .then(() => self.skipWaiting())
   );
 });
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys()
-      .then((keys) => Promise.all(
-        keys.filter((key) => key.startsWith('sir-ghurlei-shesh-') && key !== CACHE_NAME)
-          .map((key) => caches.delete(key))
-      ))
-      .then(() => self.clients.claim())
+    (async () => {
+      const keys = await caches.keys();
+      const previous = keys.filter((key) => key.startsWith('sir-ghurlei-shesh-') && key !== CACHE_NAME);
+      await Promise.all(previous.map((key) => caches.delete(key)));
+      await self.clients.claim();
+      // Older builds do not listen for controller changes. Refresh their game
+      // pages once after an upgrade so they load the new application shell.
+      if (previous.length) {
+        const windows = await self.clients.matchAll({ type: 'window' });
+        await Promise.all(windows.map(async (client) => {
+          const url = new URL(client.url);
+          if (url.origin === self.location.origin && url.pathname === '/') {
+            try { await client.navigate(client.url); } catch { /* Tab may have closed. */ }
+          }
+        }));
+      }
+    })()
   );
 });
 
@@ -66,7 +79,7 @@ self.addEventListener('fetch', (event) => {
 
   if (request.mode === 'navigate') {
     event.respondWith(
-      fetch(request)
+      fetch(request, { cache: 'no-cache' })
         .then((response) => {
           if (response.ok) {
             const copy = response.clone();
